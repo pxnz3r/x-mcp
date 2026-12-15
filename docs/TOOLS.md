@@ -151,7 +151,7 @@ No arguments. Returns `{ tags: [{ tag, count }], cached }`.
 | `download` | bool | false | Save under `data/media/<post id>/` |
 | `outDir` | string | none | Custom download directory |
 
-Photos resolve to the public CDN URL. Videos and GIFs go through cobalt. Downloads write only under `outDir` or `data/media`.
+Photos resolve to the public CDN URL. Videos and GIFs use the highest-bitrate mp4 from `video.twimg.com`, with cobalt as a fallback when no direct file is cached. Downloads write only under `outDir` or `data/media`.
 
 ### `bookmarks_export`
 

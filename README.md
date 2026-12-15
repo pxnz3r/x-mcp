@@ -7,7 +7,7 @@ Read, search, organize, and export your own X (Twitter) bookmarks from an AI age
 - Captures what a bookmark points at: the full text of X articles, the author's thread, the author's answers in the replies (where the repo link usually is), and the posts a bookmarked reply answers
 - Nested local folders and cross-cutting tags, free and instant
 - Optional real X folder writes for Premium accounts, gated behind explicit confirmation
-- Media URLs and downloads through cobalt
+- Media URLs and downloads at full quality, with cobalt as a fallback
 - Link cards with real OG images and titles, cached locally
 - Standalone HTML viewer with filters, a media lightbox, and link previews
 
@@ -198,7 +198,7 @@ Maximum safety: leave writes off and use local folders.
 
 ## Media and cobalt
 
-Videos and GIFs are resolved with [cobalt](https://github.com/imputnet/cobalt). The public `api.cobalt.tools` instance has bot protection, so point it at an instance you control:
+Videos and GIFs download straight from `video.twimg.com` at the highest bitrate X offers (usually 1080p). [cobalt](https://github.com/imputnet/cobalt) is only a fallback for posts whose cached entry has no direct file. The public `api.cobalt.tools` instance has bot protection, so point it at an instance you control:
 
 ```env
 COBALT_API_URL=https://cobalt.your-host.tld

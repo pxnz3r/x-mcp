@@ -38,7 +38,9 @@ function normalizeMedia(media) {
   }
 
   const variants = (media.video_info?.variants ?? []).filter((v) => v.url && v.content_type === 'video/mp4');
-  variants.sort((a, b) => (b.bit_rate ?? 0) - (a.bit_rate ?? 0));
+  // GraphQL calls it `bitrate`; the old v1.1 API called it `bit_rate`
+  const rate = (v) => v.bitrate ?? v.bit_rate ?? 0;
+  variants.sort((a, b) => rate(b) - rate(a));
   const best = variants[0] ?? (media.video_info?.variants ?? []).find((v) => v.url) ?? null;
 
   return {
@@ -46,7 +48,7 @@ function normalizeMedia(media) {
     url: best?.url ?? null,
     preview: media.media_url_https ?? media.preview_image_url ?? null,
     durationMs: media.video_info?.duration_millis ?? null,
-    bitrate: best?.bit_rate ?? null,
+    bitrate: best ? rate(best) || null : null,
     ...base,
   };
 }

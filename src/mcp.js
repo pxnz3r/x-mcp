@@ -266,7 +266,7 @@ server.registerTool(
   {
     title: 'Get post media',
     description:
-      'Return downloadable media URLs for a post (photos direct, videos/GIFs resolved through cobalt). Set download=true to save the files under data/media/<post id>/ and return their paths.',
+      'Return downloadable media URLs for a post (photos at original size, videos/GIFs as the highest-bitrate mp4 from X, cobalt only as a fallback). Set download=true to save the files under data/media/<post id>/ and return their paths.',
     inputSchema: {
       id: idSchema,
       index: z.number().int().min(0).optional().describe('Only this media index; omit for all media'),

@@ -721,13 +721,29 @@ export async function resolveMedia({ tweetId, index = null } = {}) {
       continue;
     }
 
-    const resolved = await cobaltResolve(item.url ?? entry.url);
+    // X serves the highest-bitrate mp4 directly; cobalt is only a fallback for posts with no direct file
+    if (entry.url) {
+      media.push({
+        index: i,
+        type: entry.type,
+        source: entry.url,
+        url: entry.url,
+        filename: exportFilenameHint(entry.url, entry.type),
+        bitrate: entry.bitrate ?? null,
+        via: 'x',
+        alt: entry.alt,
+      });
+      continue;
+    }
+
+    const resolved = await cobaltResolve(item.url);
     media.push({
       index: i,
       type: entry.type,
       source: entry.url,
       url: resolved.url,
       filename: resolved.filename ?? exportFilenameHint(resolved.url, entry.type),
+      via: 'cobalt',
       alt: entry.alt,
     });
   }
