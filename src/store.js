@@ -38,6 +38,8 @@ export function upsertItems(store, items) {
         ...item,
         // a bookmark page carries only the article preview; keep the full text an expand already fetched
         article: item.article?.markdown || !previous.article?.markdown ? (item.article ?? previous.article ?? null) : previous.article,
+        // a deleted or hidden quoted post comes back as null; keep the copy already cached
+        quoted: item.quoted ?? previous.quoted ?? null,
         expanded: item.expanded ?? previous.expanded,
         folderIds: item.folderIds ?? previous.folderIds ?? [],
         tags: item.tags ?? previous.tags ?? [],
