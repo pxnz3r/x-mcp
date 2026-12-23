@@ -41,7 +41,7 @@ for (const [from, to, , wx, wy] of plan.necks) if (from < 0) people[to].stem = [
 
 const { wood } = plan;
 wood.bytes = Uint8Array.from(atob(wood.data), (c) => c.charCodeAt(0));
-const liquid = createLiquid(canvas, { nodes: N * 2 + 80, necks: plan.necks.length + plan.bridges.length + 1900, cells: Math.ceil(Math.sqrt(N + 1)), wood });
+const liquid = createLiquid(canvas, { nodes: N * 2 + 80, necks: plan.necks.length + plan.bridges.length + 1900, cells: Math.ceil(Math.sqrt(N + 1)), wood, tendons: plan.tendons });
 if (!liquid) {
   $('fallback').hidden = false;
   document.body.classList.add('no-gl');
@@ -67,7 +67,7 @@ const state = {
 };
 /* The tree gains size as it gains people: a sapling at the first follow, full height at the last. Z is world units to pixels right now. */
 let Z = 1;
-const opening = { on: false, t: 0 };
+const opening = { on: false, t: 0, way: 1 }; // way: how fast it plays, and under 0 backwards
 const growth = () => (state.grown / N) * 1.04 + 0.085 * state.sprout * Math.min(1, opening.on ? 1 : state.grown / 12); // the wood runs a little ahead of the people it carries
 const resize = () => { Z = cam.z * (0.26 + 0.74 * (state.grown / N) ** 0.62); };
 const pointer = { x: -999, y: -999, inside: false, down: false, pulling: -1, panning: false, sx: 0, sy: 0, moved: 0 };
@@ -77,19 +77,20 @@ let sinceHover = 0;
 let clock = 0;
 let quiet = 0;
 
-const mini = () => (state.mode === 'bucket' ? { z: 150 / 1700, x: view.w - 24 - 76, y: 184 - state.scroll } : { z: 128 / 1700, x: 24 + 64, y: view.h - 24 });
+const mini = () => (state.mode === 'bucket' ? { z: (150 / 1700) * view.u, x: view.w - 100 * view.u, y: 184 * view.u - state.scroll } : { z: (128 / 1700) * view.u, x: 88 * view.u, y: view.h - 24 * view.u });
 
 function sway(wx, wy) {
   const lift = Math.max(wy, 0) ** 1.4 / 15849;
   const t = calm ? 0 : clock;
+  const [ax, ay] = shy(wx, wy);
   return [
-    lift * (Math.sin(t * 0.55 + wy * 0.0022) * 9 + Math.sin(t * 0.91 + wx * 0.004) * 3.5),
-    lift * Math.sin(t * 0.73 + wx * 0.0035) * 3.5,
+    ax + lift * (Math.sin(t * 0.55 + wy * 0.0022) * 9 + Math.sin(t * 0.91 + wx * 0.004) * 3.5),
+    ay + lift * Math.sin(t * 0.73 + wx * 0.0035) * 3.5,
   ];
 }
 
 function home(i) {
-  if (i === ME) return [0, 0, 27];
+  if (i === ME) return [0, 0, mix(27, 6, state.mode === 'tree' ? state.sprout : 0)]; // the seed goes up into its tendons
   const p = people[i];
   return [p.x, p.y, p.r];
 }
@@ -98,6 +99,12 @@ function measure() {
   view.w = innerWidth;
   view.h = innerHeight;
   view.narrow = view.w <= 760;
+  view.u = view.narrow ? 1 : clamp(Math.min(view.w / 1440, view.h / 810), 1, 2.4);
+  document.documentElement.style.setProperty('--u', view.u.toFixed(3));
+  above = phone ? 64 : 82 * view.u;
+  spare = above + (phone ? 324 : 82 * view.u);
+  ceilingY = phone ? 226 : 246 * view.u;
+  for (const bough of boughs) bough.w = 0; // its name has a new size
   view.dpr = Math.min(devicePixelRatio || 1, 2) * view.scale;
   canvas.width = Math.round(view.w * view.dpr);
   canvas.height = Math.round(view.h * view.dpr);
@@ -108,8 +115,8 @@ function measure() {
 }
 
 /* the room the tree gets: under the top bar, above the timeline and, on a phone, the list of buckets */
-const above = phone ? 64 : 82;
-const spare = above + (phone ? 324 : 82);
+let above;
+let spare;
 const extent = { left: 0, right: 0, top: 0, low: -160 };
 for (const p of people) {
   extent.left = Math.min(extent.left, p.x - p.r);
@@ -146,7 +153,7 @@ function wantNecks(rows) {
 
 /* ---------- moving between the three distances ---------- */
 function crumbs() {
-  const items = [['tree', 'tree', () => go({ mode: 'tree' })]];
+  const items = []; // the crows are the way back to the tree
   const realm = state.mode === 'person' ? (state.realm >= 0 ? state.realm : people[state.person].realms[0][0]) : state.realm;
   if (state.mode !== 'tree') items.push([realms[realm].name, 'bucket', () => go({ mode: 'bucket', realm })]);
   if (state.mode === 'person') items.push([people[state.person].name, 'person', null]);
@@ -197,7 +204,7 @@ function go(next, { silent = false } = {}) {
     const face = $('face');
     face.removeAttribute('src');
     if (p.large) {
-      face.onload = () => state.person >= 0 && people[state.person] === p && setTimeout(() => state.mode === 'person' && people[state.person] === p && face.classList.add('on'), 420);
+      face.onload = () => state.person >= 0 && people[state.person] === p && setTimeout(() => state.mode === 'person' && people[state.person] === p && face.classList.add('on'), calm ? 420 : Math.max(0, state.laid + 1.2 - clock) * 1000);
       face.src = `people/${p.id}-l.jpg`;
     }
     $('person').scrollTop = 0;
@@ -236,11 +243,11 @@ function layBucket() {
   state.flight = fromTree ? 0.75 : 0.45;
   const left = view.narrow ? 8 : 28;
   const room = view.w - left * 2;
-  const cell = view.narrow ? 116 : clamp(view.w / 11, 118, 160);
+  const cell = view.narrow ? 116 : clamp(view.w / 11, 118, 160 * view.u);
   const cols = Math.max(2, Math.floor(room / cell));
   const wide = room / (cols + 0.4);
   const tall = wide * 0.98;
-  const ceiling = view.narrow ? 226 : 258;
+  const ceiling = view.narrow ? 226 : 258 * view.u;
   const first = ceiling + wide * 0.55;
   const grid = [];
   list.forEach((i, n) => {
@@ -489,7 +496,9 @@ function layPerson() {
       b.addEventListener('click', () => go({ mode: 'person', person: tie.other }));
       b.addEventListener('pointerenter', () => { state.hover = tie.other; pointer.inside = false; });
       b.addEventListener('pointerleave', () => { state.hover = -1; });
-      tied.append(b, n === all.length - 1 ? '. ' : n === all.length - 2 ? ' and ' : ', ');
+      const kept = make('span', 'kept'); // the name and the mark after it stay on one line
+      kept.append(b, n === all.length - 1 ? '.' : n === all.length - 2 ? '' : ',');
+      tied.append(kept, n === all.length - 2 ? ' and ' : ' ');
     });
     if (pages > 1) {
       const more = make('button', 'under', state.page + 1 < pages ? `See ${Math.min(PER_PAGE, ties[me].length - (state.page + 1) * PER_PAGE)} more ties` : 'Back to the closest');
@@ -536,7 +545,7 @@ let places = new Map();
 function spreadOut(list) {
   const size = foundSize(list.length);
   const named = list.length <= 16;
-  const top = view.narrow ? 120 : 110;
+  const top = view.narrow ? 120 : 110 * view.u;
   const spots = list.map((i) => ({ i, x: people[i].x * cam.tz + cam.tx, y: -people[i].y * cam.tz + cam.ty, r: size * (i === list[0] ? 1.25 : 1) }));
   const wide = named ? (view.narrow ? 24 : 66) : 7;
   const tall = named ? 40 : 7;
@@ -634,8 +643,13 @@ function setQuery(text, fromLink = false) {
 
 /* ---------- attention: ink runs from one person into everyone they are tied to ---------- */
 let threads = [];
+const leaving = []; // ties of whoever was pointed at last, on their way back into them
 function attend(i) {
   if (state.attention === i) return;
+  if (state.mode === 'tree' && state.attention >= 0 && !calm) {
+    const out = threads.filter((thread) => thread.line && thread.out > 0);
+    if (out.length) leaving.push({ from: state.attention, out, left: 1 });
+  }
   state.attention = i;
   threads = [];
   if (i < 0 || i === ME) return;
@@ -654,6 +668,7 @@ function attend(i) {
       for (const thread of rest) {
         if (!necks.has(neckKey(reached[n], thread.to))) continue;
         rest.delete(thread);
+        thread.via = reached[n];
         reached.push(thread.to);
       }
     }
@@ -681,8 +696,17 @@ function attend(i) {
   }
 }
 
+/** Which side ink enters and leaves a body by, with nobody pointed at: the twig that holds it, or on a page the little tree it flew in from. */
+function inkGate(i, m) {
+  if (i === ME) return Math.PI / 2;
+  if (state.mode !== 'tree') return Math.atan2(m.y - y[i], m.x - x[i]);
+  const { parent, stem } = people[i];
+  if (stem) return Math.atan2(-stem[1] * Z + cam.y - y[i], stem[0] * Z + cam.x - x[i]);
+  return parent >= 0 ? Math.atan2(y[parent] - y[i], x[parent] - x[i]) : Math.PI / 2;
+}
+
 /* ---------- where everything wants to be ---------- */
-const ceilingY = phone ? 226 : 246; // the bottom of a bucket's heading
+let ceilingY; // the bottom of a bucket's heading
 /** An opened body stays on the page and below the heading. */
 const openAt = (slot) => ({
   x: clamp(slot.x, slot.r * OPEN + 12, view.w - slot.r * OPEN - 12),
@@ -801,8 +825,9 @@ function aim() {
           ty[i] = mix(core.y, slot.y, 0.22);
           tr[i] = slot.r * 0.6;
         }
+        if (state.mode === 'person' && !focus) hauled(i, slot);
         if (i === state.hover && !focus) {
-          if (state.mode === 'person') tr[i] *= 1.24;
+          if (state.mode === 'person') tr[i] *= 1.07;
           else if (i !== pointer.pulling) {
             const room = openAt(slot);
             tr[i] = slot.r * OPEN;
@@ -815,7 +840,6 @@ function aim() {
         inkWant = focus || state.mode === 'person' || wet ? 1 : 0;
         if (state.mode === 'bucket' && state.attention >= 0) {
           const near = i === state.attention || threads.some((t) => t.to === i && !t.dry);
-          inkWant = i === state.attention || threads.some((t) => t.done && !t.dry && t.to === i) ? 1 : 0;
           if (!near) veilWant = 0.4;
         }
         colourWant = focus || i === state.hover ? 1 : 0;
@@ -855,7 +879,7 @@ function aim() {
     if (inkWant !== inkTo[i]) {
       inkTo[i] = inkWant;
       const source = state.attention >= 0 ? state.attention : state.hover >= 0 ? state.hover : -1;
-      if (inkFrom[i] > 8 || source < 0) inkAt[i] = source >= 0 && source !== i ? Math.atan2(y[source] - y[i], x[source] - x[i]) : Math.PI / 2;
+      if (inkFrom[i] > 8 || source < 0) inkAt[i] = source >= 0 && source !== i ? Math.atan2(y[source] - y[i], x[source] - x[i]) : inkGate(i, m);
       inkFrom[i] = 0;
     }
     photoTo[i] = faceWant;
@@ -888,7 +912,7 @@ function move(dt) {
     photo[i] += (photoTo[i] * loaded[i] - photo[i]) * soft;
     colour[i] += (colourTo[i] - colour[i]) * soft;
     veil[i] += (veilTo[i] - veil[i]) * soft;
-    const fill = state.mode === 'bucket' && slots.has(i) ? (i === state.hover && i !== pointer.pulling ? 0.4 : twoLines.has(i) ? 0.48 : 0.58) : state.mode === 'person' && i === state.person ? 0.93 : 0.85;
+    const fill = state.mode === 'bucket' && slots.has(i) ? (i === state.hover && i !== pointer.pulling ? 0.37 : twoLines.has(i) ? 0.48 : 0.58) : state.mode === 'person' && i === state.person ? 0.93 : 0.85;
     crop[i] += (fill - crop[i]) * soft;
   }
 }
@@ -929,6 +953,50 @@ function shareRims(list) {
     });
   }
 }
+/** Where ink is pulled long it also leaves threads: from the shoulder of one neck to the next body, slack, each hanging its own way. */
+function drawWebs(list) {
+  const d = view.dpr;
+  const byTurn = [...list].filter((neck) => neck.open <= 0 && neck.gap > 26).sort((p, q) => Math.atan2(p.by - p.ay, p.bx - p.ax) - Math.atan2(q.by - q.ay, q.bx - q.ax));
+  byTurn.forEach((neck, n) => {
+    const next = byTurn[(n + 1) % byTurn.length];
+    for (let k = 0; k < 3; k += 1) {
+      const seed = hash(neck.b, 20 + k);
+      const other = k === 2 ? next : neck;
+      const turn = Math.atan2(neck.by - neck.ay, neck.bx - neck.ax);
+      const apart = Math.atan2(Math.sin(Math.atan2(next.by - next.ay, next.bx - next.ax) - turn), Math.cos(Math.atan2(next.by - next.ay, next.bx - next.ax) - turn));
+      if (k === 2 && (apart < 0.1 || apart > 0.62 || seed < 0.35)) continue;
+      if (k < 2 && seed < (gooey() ? 0.7 : 0.48)) continue;
+      // k 0 and 1 run beside their own neck, k 2 crosses to the next one
+      const side = k ? 1 : -1;
+      const from = k === 2 ? 0.45 + seed * 0.25 : 0;
+      const start = turn + side * (0.09 + seed * 0.13);
+      const hang = neck.bow * 4 * from * (1 - from); // the neck it starts from hangs too
+      if (k === 2 && gooey() && !neck.neck.line) continue;
+      const p = k === 2 && gooey() ? neck.neck.line[Math.round(from * 8)] : k === 2 ? [mix(neck.ax + Math.cos(turn) * neck.ar, neck.bx - Math.cos(turn) * neck.br, from) - Math.sin(turn) * hang, mix(neck.ay + Math.sin(turn) * neck.ar, neck.by - Math.sin(turn) * neck.br, from) + Math.cos(turn) * hang]
+        : [neck.ax + Math.cos(start) * neck.ar * 0.98, neck.ay + Math.sin(start) * neck.ar * 0.98];
+      const toward = Math.atan2(p[1] - other.by, p[0] - other.bx) + side * (k === 2 ? 0 : 0.35 + seed * 0.4);
+      const q = [other.bx + Math.cos(toward) * other.br * 0.97, other.by + Math.sin(toward) * other.br * 0.97];
+      const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (k === 2 && gooey() && Math.hypot(slots.get(neck.b).x - slots.get(next.b).x, slots.get(neck.b).y - slots.get(next.b).y) > slots.get(state.person).r * 0.8) continue; // only between real neighbours, judged by their places so it never blinks
+      const slack = long * (0.06 + seed * 0.2) + Math.sin(clock * (0.7 + seed) + seed * 9) * (calm ? 0 : 1.6);
+      let before = null;
+      const line = [];
+      for (let i = 0; i <= 12; i += 1) {
+        const t = i / 12;
+        const arch = 4 * t * (1 - t);
+        const at = [mix(p[0], q[0], t), mix(p[1], q[1], t) + arch * slack, 0.55 + (k === 2 ? 1.5 : 4.2) * Math.exp(-t * long / 9) + 3 * Math.exp(-(1 - t) * long / 7)];
+        if (gooey()) {
+          line.push(at);
+          if (i === 12) layRope(line, (u) => fine() * (0.7 + seed * 0.9 + (k === 2 ? 1.2 : 2.4) * Math.exp(-u * long / 8) + 1.9 * Math.exp(-(1 - u) * long / 6) + (0.8 + 1.5 * seed) * hump(u, 0.3 + 0.4 * seed, 5 / long)), { tipB: 0, cut: 12 });
+        } else if (before) {
+          strand.set([before[0] * d, before[1] * d, before[2] * d, -1, at[0] * d, at[1] * d, at[2] * d, 1, 0, 0, 0, 0]);
+          liquid.push(liquid.necks, strand);
+        }
+        before = at;
+      }
+    }
+  });
+}
 function drawNeck({ ax, ay, ar, ia, bx, by, br, ib, thick, fillet, open, beads, ends, bow }) {
   const d = view.dpr;
   const flip = ib > ia;
@@ -954,13 +1022,17 @@ function drawNeck({ ax, ay, ar, ia, bx, by, br, ib, thick, fillet, open, beads, 
 
 function drawNode(i, px, py, pr, options = {}) {
   const d = view.dpr;
-  const speed = Math.hypot(vx[i], vy[i]);
+  const bare = gooey() && !options.flat && slots.has(i); // its rim is part of the liquid, so only the photo is left to draw
+  if (bare) pr *= crop[i];
+  const speed = bare ? 0 : Math.hypot(vx[i], vy[i]);
   const bend = options.flat || speed < 60 ? 0 : Math.min(0.08, (speed - 60) / 5200);
   row[0] = px * d; row[1] = py * d; row[2] = pr * d; row[3] = i;
   row[4] = options.ink ?? ink[i]; row[5] = inkAt[i]; row[6] = colour[i]; row[7] = options.flat ? 0 : photo[i];
   row[8] = bend ? (vx[i] / speed) * bend : 0; row[9] = bend ? (vy[i] / speed) * bend : 0;
   row[10] = options.veil ?? veil[i];
-  row[11] = crop[i];
+  row[11] = bare ? 1 : crop[i];
+  row[12] = options.flat ? 0 : swallowed(i);
+  row[13] = hash(i, 50) * 6.28;
   liquid.push(options.batch ?? liquid.nodes, row);
 }
 
@@ -988,10 +1060,13 @@ function flowNecks(dt) {
     }
     const gap = Math.hypot(x[b] - ax, y[b] - ay) - ar - r[b];
     const base = neck.wood ? people[b].r * 3 : 34;
-    const limit = tree && !found ? Math.max(base * Z * 1.9, 30) + (pointer.pulling >= 0 ? 30 : 0) + state.lens * 90 : state.mode === 'bucket' ? (pointer.pulling >= 0 ? 170 : 74) : 1e4;
+    const limit = tree && !found ? Math.max(base * Z * 1.9, 30 * view.u * Math.max(1, cam.z / view.fit)) + (pointer.pulling >= 0 ? 30 : 0) + state.lens * 90 : state.mode === 'bucket' ? (pointer.pulling >= 0 ? 170 : 74) : 1e4;
     const alive = r[b] > 1.2 && (neck.wood || r[a] > 1.2) && !(tree && !found && bornScale(b) < 0.05);
     const joined = neck.want && alive && gap < limit;
-    if (state.mode === 'person' && neck.want) neck.open = clock - state.laid < 0.16 && gap > 60 ? 1 : 0; // everybody leaves the core already attached
+    if (state.mode === 'person' && neck.want) {
+      if (tears(neck, gap)) neck.open = Math.min(1, neck.open + dt * 7);
+      else neck.open = clock - state.laid < 0.16 && gap > 60 ? 1 : clock - state.laid < 1 ? 0 : Math.max(0, neck.open - dt * 2.6); // everybody leaves the core already attached
+    }
     else neck.open = clamp(neck.open + (joined ? -dt * 4.5 : dt * 6.5), 0, 1);
     if (!neck.want && neck.open >= 1) {
       necks.delete(key);
@@ -1008,14 +1083,31 @@ function flowNecks(dt) {
     const fillet = Math.min(found ? 15 : tree ? 8.5 * zoom : alone ? 34 : 14, Math.max(2, r[b] * (alone ? 1.1 : 0.8)));
     let beads = 0;
     if (neck.follows && (state.hover === a || state.hover === b)) beads = neck.follows.a === a ? neck.follows.follows : ((neck.follows.follows & 1) << 1) | (neck.follows.follows >> 1);
-    if (calm) beads = 0;
+    if (calm || alone) beads = 0;
     // no two necks run quite straight, and long ones bow more
-    const bow = Math.max(0, gap) * (hash(b, 11) - 0.5) * (tree ? 0.62 : alone ? 0.24 : 0.3);
-    drawn.push({ bow, a, b, ax, ay, ar, ia, bx: x[b], by: y[b], br: r[b], ib: ink[b], thick, fillet, gap, open: smooth(neck.open), beads: neck.open > 0 ? 0 : beads, ends: [[], []] });
+    // around one person they hang: slack ones more than tight ones
+    const level = (x[b] - ax) / (Math.hypot(x[b] - ax, y[b] - ay) || 1);
+    const bow = Math.max(0, gap) * (!alone ? (hash(b, 11) - 0.5) * (tree ? 0.62 : 0.3) : level * (0.07 + 0.2 * hash(b, 12)) + (hash(b, 11) - 0.5) * 0.16);
+    drawn.push({ neck, bow, a, b, ax, ay, ar, ia, bx: x[b], by: y[b], br: r[b], ib: ink[b], thick, fillet, gap, open: smooth(neck.open), beads: neck.open > 0 ? 0 : beads, ends: [[], []] });
   }
   if (!tree) shareRims(drawn);
-  drawn.forEach(drawNeck);
-  if (state.attention >= 0 && state.mode !== 'person') {
+  if (gooey()) {
+    for (const i of slots.keys()) if (r[i] > 1.2) layRim(x[i], y[i], r[i], r[i] * (1 - crop[i]) + 0.8);
+    for (const one of drawn) hangNeck(one, dt);
+    drawHands();
+  } else drawn.forEach(drawNeck);
+  if (state.mode === 'person') drawWebs(drawn);
+  drawStrings();
+  drawFeelers();
+  drawVeins();
+  for (let n = leaving.length - 1; n >= 0; n -= 1) {
+    const { from, out } = leaving[n];
+    leaving[n].left -= dt / 0.3;
+    const { left } = leaving[n];
+    if (left <= 0 || !tree) leaving.splice(n, 1);
+    else for (const thread of out) if (r[thread.to] > 0.8) drawThread(from, thread, thread.out * smooth(left), clamp(0.6 + thread.strength * 0.36, 0.8, 2.4), Math.hypot(y[thread.to] - y[from], x[thread.to] - x[from]));
+  }
+  if (state.attention >= 0 && tree) {
     const a = state.attention;
     for (const thread of threads) {
       const b = thread.to;
@@ -1023,9 +1115,8 @@ function flowNecks(dt) {
       const length = Math.hypot(x[b] - x[a], y[b] - y[a]);
       const progress = clamp((clock - thread.at) / (0.16 + length / 2600), 0, 1);
       if (progress >= 1) thread.done = true;
-      const thick = state.mode === 'tree' ? clamp(0.6 + thread.strength * 0.36, 0.8, 2.4) : clamp(1.9 + thread.strength * 0.6, 2.2, 4);
-      if (thread.line && state.mode === 'bucket' && !thread.way) routeTies(a, threads.filter((row) => row.line)); // by now the neighbours have been told to move
-      if (thread.line) drawThread(a, thread, smooth(progress), thick, length);
+      thread.out = smooth(progress);
+      if (thread.line) drawThread(a, thread, thread.out, clamp(0.6 + thread.strength * 0.36, 0.8, 2.4), length);
     }
   }
 }
@@ -1089,44 +1180,29 @@ function routeTies(a, wanted) {
       }
     }
   }
-  const far = new Float64Array(cols * rows).fill(1e9);
+  // steps cost whole tenths, so the cells to visit next lie in a ring of buckets, one per tenth, and nothing has to be sorted
+  const far = new Int32Array(cols * rows).fill(1e9);
   const back = new Int32Array(cols * rows).fill(-1);
-  const heap = [];
-  const push = (at, d) => {
-    let n = heap.push([d, at]) - 1;
-    while (n && heap[(n - 1) >> 1][0] > d) { [heap[n], heap[(n - 1) >> 1]] = [heap[(n - 1) >> 1], heap[n]]; n = (n - 1) >> 1; }
-  };
-  const pop = () => {
-    const first = heap[0];
-    const last = heap.pop();
-    if (heap.length) {
-      let n = 0;
-      for (;;) {
-        let next = n * 2 + 1;
-        if (next >= heap.length) break;
-        if (next + 1 < heap.length && heap[next + 1][0] < heap[next][0]) next += 1;
-        if (heap[next][0] >= last[0]) break;
-        heap[n] = heap[next];
-        n = next;
-      }
-      heap[n] = last;
-    }
-    return first;
-  };
+  const RING_OF = 256; // more than the dearest step, 16 cells' worth on a diagonal
+  const waiting = Array.from({ length: RING_OF }, () => []);
   const start = line(ty[a]) * cols + col(tx[a]);
   far[start] = 0;
-  push(start, 0);
-  while (heap.length) {
-    const [d, at] = pop();
-    if (d > far[at]) continue;
-    const m = at % cols;
-    const n = (at - m) / cols;
-    for (let v = -1; v <= 1; v += 1) {
-      for (let u = -1; u <= 1; u += 1) {
-        if ((!u && !v) || m + u < 0 || m + u >= cols || n + v < 0 || n + v >= rows) continue;
-        const next = at + u + v * cols;
-        const total = d + cost[next] * (u && v ? 1.414 : 1);
-        if (total < far[next]) { far[next] = total; back[next] = at; push(next, total); }
+  waiting[0].push(start);
+  for (let d = 0, left = 1; left > 0; d += 1) {
+    const cells = waiting[d % RING_OF];
+    while (cells.length) {
+      const at = cells.pop();
+      left -= 1;
+      if (far[at] !== d) continue;
+      const m = at % cols;
+      const n = (at - m) / cols;
+      for (let v = -1; v <= 1; v += 1) {
+        for (let u = -1; u <= 1; u += 1) {
+          if ((!u && !v) || m + u < 0 || m + u >= cols || n + v < 0 || n + v >= rows) continue;
+          const next = at + u + v * cols;
+          const total = d + cost[next] * (u && v ? 14 : 10);
+          if (total < far[next]) { far[next] = total; back[next] = at; waiting[total % RING_OF].push(next); left += 1; }
+        }
       }
     }
   }
@@ -1140,7 +1216,7 @@ function routeTies(a, wanted) {
     for (let n = line(ty[b] - rim - STEP * 2); n <= line(ty[b] + rim + STEP * 2); n += 1) {
       for (let m = col(tx[b] - rim - STEP * 2); m <= col(tx[b] + rim + STEP * 2); m += 1) {
         const at = n * cols + m;
-        const total = far[at] + Math.hypot(m * STEP - tx[b], n * STEP + top - ty[b]) / STEP;
+        const total = far[at] + (Math.hypot(m * STEP - tx[b], n * STEP + top - ty[b]) / STEP) * 10;
         if (cost[at] === 1 && total < least) { least = total; gate = at; }
       }
     }
@@ -1152,16 +1228,19 @@ function routeTies(a, wanted) {
     const COUNT = 28;
     const way = Array.from({ length: COUNT + 1 }, (_, n) => [...steps[Math.round((n / COUNT) * (steps.length - 1))]]);
     // pulled tight like a string, but held off the faces and names it passes
+    const [left, right, high, low] = [0, 0, 1, 1].map((axis, n) => (n % 2 ? Math.max(...way.map((p) => p[axis])) + 40 : Math.min(...way.map((p) => p[axis])) - 40));
+    const beside = blocks.filter((block) => block.i !== b && block.x + block.r > left && block.x - block.r < right && block.y + block.r > high && block.y - block.r < low);
     for (let round = 0; round < 90; round += 1) {
       for (let n = 1; n < COUNT; n += 1) {
         const p = way[n];
         for (const axis of [0, 1]) p[axis] += ((way[n - 1][axis] + way[n + 1][axis]) / 2 - p[axis]) * 0.45;
         if (round > 86) continue; // and smooth at the end
-        for (const block of blocks) {
-          if (block.i === b) continue;
-          const [dx, dy] = [p[0] - block.x, p[1] - block.y];
-          const d = Math.hypot(dx, dy);
-          if (d < block.r && d > 0.01) { p[0] += (dx / d) * (block.r - d); p[1] += (dy / d) * (block.r - d); }
+        for (const block of beside) {
+          const dx = p[0] - block.x;
+          const dy = p[1] - block.y;
+          const near = dx * dx + dy * dy;
+          if (near < block.r * block.r && near > 0.0001) {
+            const d = Math.sqrt(near); p[0] += (dx / d) * (block.r - d); p[1] += (dy / d) * (block.r - d); }
         }
       }
     }
@@ -1223,6 +1302,7 @@ function draw(dt) {
   liquid.necks.count = 0;
   liquid.threads.count = 0;
   liquid.tops.count = 0;
+  if (liquid.goo) liquid.goo.batch.count = 0;
   riseSap(dt);
   drawSap(false);
   flowNecks(dt);
@@ -1230,7 +1310,7 @@ function draw(dt) {
   const m = mini();
   const lift = state.mode === 'person' ? state.person : state.hover >= 0 ? state.hover : state.attention;
   const front = state.mode === 'tree' ? state.matches : slots;
-  const tied = new Set(state.attention >= 0 && state.mode !== 'person' ? threads.map((thread) => thread.to) : []);
+  const tied = new Set(state.attention >= 0 && state.mode === 'tree' ?threads.map((thread) => thread.to) : []);
   for (let i = 0; i <= N; i += 1) if (i !== lift && r[i] > 0.25 && !front?.has(i) && !tied.has(i)) drawNode(i, x[i], y[i], r[i]);
   if (front) for (const i of front.keys()) if (i !== lift && r[i] > 0.25 && !tied.has(i)) drawNode(i, x[i], y[i], r[i]);
   for (const i of tied) if (i !== lift && r[i] > 0.25) drawNode(i, x[i], y[i], r[i], { batch: liquid.tops });
@@ -1241,9 +1321,12 @@ function draw(dt) {
       drawNode(i, hx * m.z + m.x, -hy * m.z + m.y - 12, (i === state.person ? 3.4 : 1.7) * arrive, { flat: true, ink: 1, veil: 1 });
     }
   }
-  if (lift >= 0 && r[lift] > 0.25) drawNode(lift, x[lift], y[lift], r[lift], { batch: liquid.tops });
+  if (lift >= 0 && r[lift] > 0.25) drawNode(lift, x[lift], y[lift], r[lift], { batch: state.mode === 'bucket' ? liquid.nodes : liquid.tops });
   liquid.draw({
+    full, beats, poke: [poke.x, poke.y, poke.push, poke.reach],
+    look: { melt: melting(), time: calm ? 0 : clock, dpr: view.dpr, claws: gooey() && hands.size > 0, over: state.mode === 'bucket' },
     round: state.mode === 'tree' && !state.matches ? 0 : 1,
+    drawn: state.mode === 'person' ? 1 : 0,
     solid: state.mode === 'tree' ? 0 : 1,
     time: clock, sway: calm ? 0 : clock, grow: growth(), thin: state.thin, inkWood: state.woodInk, rise: state.sprout < 1 ? state.sprout * 420 - 20 : 1e5,
     cam: { x: cam.x * view.dpr, y: cam.y * view.dpr, z: Z * view.dpr },
@@ -1253,9 +1336,16 @@ function draw(dt) {
 
 /* Sap runs from the roots to the bough tips. Point at a bucket and its strand fills with ink from the ground up. */
 const rise = new Float32Array(realms.length);
+const full = new Float32Array(9); // how far each bucket's tendons have filled
+const beats = new Float32Array(9).fill(-9); // where the drop of sap is in them
+const sapBeat = (k) => (clock * 0.13 + hash(k, 9)) % 1.6;
 function riseSap(dt) {
   const over = state.overRealm ?? -1;
-  for (let k = 0; k < rise.length; k += 1) rise[k] = clamp(rise[k] + (k === over ? dt * 1.9 : -dt * 3.2), 0, 1);
+  for (let k = 0; k < rise.length; k += 1) {
+    rise[k] = clamp(rise[k] + (k === over ? dt * 1.9 : -dt * 3.2), 0, 1);
+    full[k] = smooth(rise[k]) * 1.02;
+    beats[k] = state.woodInk > 0.99 && !calm && state.mode === 'tree' ? sapBeat(k) : -9;
+  }
 }
 function drawSap(filled) {
   if (state.thin > 3) return;
@@ -1264,9 +1354,9 @@ function drawSap(filled) {
   const ox = cam.x * view.dpr;
   const oy = cam.y * view.dpr;
   for (const sap of plan.sap) {
-    const full = smooth(rise[sap.realm]) * 1.02;
-    if (filled ? !full : !sap.main) continue;
-    const beat = (clock * 0.13 + hash(sap.realm, 9)) % 1.6;
+    const till = full[sap.realm];
+    if (filled ? !till : !sap.main) continue;
+    const beat = sapBeat(sap.realm);
     let before = null;
     for (const [wx, wy, wr, age] of sap.points) {
       if (age > grown) break;
@@ -1274,7 +1364,7 @@ function drawSap(filled) {
       const at = [(wx + sx) * d + ox, -(wy + sy) * d + oy, wr * d, age];
       if (before) {
         if (filled) {
-          if (age > full) break;
+          if (age > till) break;
           strand.set([before[0], before[1], before[2], -1, at[0], at[1], at[2], 1]);
           liquid.push(liquid.necks, strand);
         } else if (state.woodInk > 0.99 && !calm) {
@@ -1336,7 +1426,7 @@ function short(p) {
   return text.length > 92 ? `${text.slice(0, 90).replace(/\s+\S*$/, '')}…` : text;
 }
 
-const OPEN = 1.85; // how far a body in a bucket opens to tell who it is
+const OPEN = 1.68; // how far a body in a bucket opens to tell who it is
 const twoLines = new Set(); // people whose name takes two lines inside their body, so their photo is a little smaller
 /** Which side of someone has the fewest arms crossing it: their name goes there. */
 /** Where a name may sit around a person: straight below first, then the other sides, the corners, and a step further out. */
@@ -1439,13 +1529,21 @@ function nameThings() {
     let lx = x[i] - label.w / 2;
     let ly = y[i] + off;
     const inside = kind.startsWith('in');
-    if (kind === 'in open') ly = y[i] + r[i] * 0.12;
+    if (kind === 'in open') ly = y[i] + r[i] * 0.05;
     else if (inside) ly = y[i] + r[i] * (twoLines.has(i) ? 0.56 : 0.58) - label.h / 2;
     else if (label.side) {
       const [ox, oy] = seatBox(label.side, off, label.w, label.h);
       [lx, ly] = [x[i] + ox, y[i] + oy];
     }
-    if (!inside) lx = clamp(lx, 6, pageEnd() - label.w);
+    if (!inside) {
+      const seat = lx;
+      lx = clamp(lx, 6, pageEnd() - label.w);
+      if (state.mode === 'person' && (Math.abs(lx - seat) > 4 || i === pointer.pulling)) { // no room beside it, or on the move: it sits on the far side from the middle, clear of the arms
+        const over = y[i] < y[state.person] ? y[i] - off - label.h > 56 : y[i] + off + label.h > view.h - 8;
+        ly = over ? y[i] - off - label.h : y[i] + off;
+        lx = clamp(x[i] - label.w / 2, 6, pageEnd() - label.w);
+      }
+    }
     label.el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px)`;
     if (inside) {
       label.el.classList.toggle('dark', ink[i] > 0.6);
@@ -1513,7 +1611,7 @@ function placeBoughs() {
   const rows = boughs.filter((bough) => bough.w).sort((p, q) => q.py - p.py);
   rows.forEach((bough, n) => {
     for (const other of rows.slice(0, n)) {
-      if (bough.px < other.px + other.w && other.px < bough.px + bough.w) bough.py = Math.min(bough.py, other.py - 32);
+      if (bough.px < other.px + other.w && other.px < bough.px + bough.w) bough.py = Math.min(bough.py, other.py - 32 * view.u);
     }
   });
   for (const bough of rows) {
@@ -1587,8 +1685,7 @@ $('time').addEventListener('input', (event) => {
 /* ---------- opening ---------- */
 function open() {
   if (calm || location.hash.length > 1 || !liquid) return;
-  opening.on = true;
-  opening.t = 0;
+  Object.assign(opening, { on: true, t: 0, way: 1 });
   state.grown = 0;
   state.growTo = 0;
   state.sprout = 0;
@@ -1603,7 +1700,8 @@ function open() {
   Object.assign(cam, { z, x: view.w / 2, y: view.h * 0.74 });
 }
 function runOpening(dt) {
-  opening.t += dt;
+  opening.t += dt * opening.way;
+  if (opening.way < 0) opening.t = Math.max(DROP, opening.t);
   // one drop falls, a stem pushes up out of it, then the people come: slowly, in a rush, slowly again
   state.sprout = smooth(clamp((opening.t - 0.62) / 1.1, 0, 1));
   const t = clamp((opening.t - 1.5) / 6.6, 0, 1);
@@ -1616,7 +1714,7 @@ function runOpening(dt) {
   const share = (start / cam.z - 1) / (start / view.fit - 1);
   cam.x = view.w / 2;
   cam.y = mix(view.h * 0.74, cam.ty, share);
-  if (t >= 1) {
+  if (t >= 1 && opening.way > 0) {
     opening.on = false;
     state.grown = N;
     state.growTo = N;
@@ -1631,6 +1729,7 @@ function runOpening(dt) {
 function finishOpening() {
   if (!opening.on) return;
   opening.on = false;
+  drain.on = false;
   state.sprout = 1;
   state.growTo = N;
   fitTree();
@@ -1644,7 +1743,8 @@ function under(px, py) {
     if (r[i] < 2.2 ||(state.mode !== 'tree' && !slots.has(i)) || (state.matches && !state.matches.has(i))) continue;
     if (i !== ME && bornScale(i) < 0.6) continue;
     const d = Math.hypot(x[i] - px, y[i] - py) - r[i];
-    if (d < 5 && d < near) { near = d; best = i; }
+    const held = state.mode === 'person' && i === state.hover ? 9 : 0; // the grip pulls them inward: that must not take them out from under the hand
+    if (d < 5 + held && d - held < near) { near = d - held; best = i; }
   }
   return best;
 }
@@ -1692,8 +1792,8 @@ canvas.addEventListener('pointermove', (event) => {
   pointer.y = event.clientY;
   pointer.inside = event.pointerType !== 'touch' || pointer.down;
   quiet = 0;
-  if (!pointer.down) return;
-  pointer.moved += Math.abs(dx) + Math.abs(dy);
+  if (!pointer.down || drain.on) return;
+  pointer.moved +=Math.abs(dx) + Math.abs(dy);
   if (pointer.moved < 6) return;
   if (pointer.grab >= 0 && pointer.grab !== ME && event.pointerType !== 'touch') pointer.pulling = pointer.grab;
   else if (state.mode === 'tree') {
@@ -1721,7 +1821,8 @@ const release = (event) => {
   if (!pointer.down) return;
   pointer.down = false;
   if (pointer.touch) pointer.inside = false;
-  if (pointer.moved < 6) {
+  if (drain.on) letGrow();
+  else if (pointer.moved < 6) {
     // a face too small for a fingertip: the first tap brings that part of the tree close
     if (pointer.touch && state.mode === 'tree' && !state.matches && cam.tz < view.fit * 1.9) comeClose(pointer.x, pointer.y);
     else if (pointer.grab >= 0 && pointer.grab !== ME) {
@@ -1768,6 +1869,7 @@ function moveCamera(dt) {
   }
 }
 
+$('home').addEventListener('click', () => go({ mode: 'tree' }));
 $('find').addEventListener('input', (event) => setQuery(event.target.value));
 $('mini').addEventListener('click', () => go({ mode: 'tree' }));
 addEventListener('keydown', (event) => {
@@ -1883,6 +1985,7 @@ let frames = 0;
 function step(dt) {
   clock += dt;
   quiet += dt;
+  holdTrunk(dt);
   if (opening.on) runOpening(dt);
   else {
     const d = state.growTo - state.grown;
@@ -1899,6 +2002,7 @@ function step(dt) {
   if (pointer.pulling >= 0) state.hover = pointer.pulling;
   if (state.hover !== state.lastHover) { sinceHover = 0; state.lastHover = state.hover; }
   sinceHover += dt;
+  live(dt);
   const landing = state.mode === 'bucket' && !calm && clock - state.laid < 0.34; // people are still taking their places, so nobody's ties are known yet
   if (sinceHover > (state.hover >= 0 ? 0.11 : 0.2) && state.mode !== 'person' && !landing) attend(state.matches ? -1 : state.hover === ME ? -1 : state.hover);
   const wantLens = state.mode === 'tree' && pointer.inside && !pointer.panning && !opening.on && pointer.pulling < 0 && cam.z / view.fit < 2.4 ? 1 : 0;
@@ -1906,6 +2010,7 @@ function step(dt) {
   const gone = state.mode !== 'tree';
   state.thin += ((gone ? 26 : state.matches ? 1.1 : 0) - state.thin) * (1 - Math.exp(-dt * (gone ? 7 : 4)));
   aim();
+  moveVeins(dt);
   const hushed = state.mode === 'tree' && (state.matches || state.attention >= 0 || state.overRealm >= 0);
   const woodWant = hushed ? 0 : state.dilute;
   state.woodInk = woodWant > state.woodInk ? Math.min(woodWant, state.woodInk + dt * 3.4) : Math.max(woodWant, state.woodInk - dt * 2.6); // the same pace as the bodies
@@ -1922,6 +2027,7 @@ function paint(dt) {
   if (liquid) draw(dt);
   nameThings();
   placeBoughs();
+  moveWild(dt);
   const slide = state.mode === 'bucket' ? `translateY(${(-state.scroll).toFixed(1)}px)` : '';
   if (slide) $('bucket').style.transform = slide;
   $('mini').style.transform = slide;
@@ -1929,6 +2035,14 @@ function paint(dt) {
     const i = state.person;
     const size = (r[i] * 2 * 0.93) / 400;
     $('face').style.transform = `translate(${(x[i] - r[i] * 0.93).toFixed(2)}px, ${(y[i] - r[i] * 0.93).toFixed(2)}px) scale(${size.toFixed(4)})`;
+  }
+  if (!state.signed && !opening.on && state.mode === 'tree') { // once the tree stands, whoever made it signs it
+    state.signed = true;
+    document.body.classList.add('signed');
+  }
+  if (state.mode === 'person') {
+    const text = $('person');
+    text.classList.toggle('more', text.scrollHeight - text.clientHeight - text.scrollTop > 24);
   }
   if (state.mode === 'tree' && $('core').at !== state.grown) {
     drawCore();
@@ -1941,7 +2055,7 @@ function paint(dt) {
 function beat(now) {
   requestAnimationFrame(beat);
   const gap = now - last;
-  if (quiet > 12 && !opening.on && gap < 30) return; // nobody is touching it: half the frames keep the sway going
+  if (quiet > 12 && !opening.on && !wild.busy && gap < 30) return; // nobody is touching it: half the frames keep the sway going
   last = now;
   const dt = clamp(gap / 1000, 0.001, 0.05);
   const parts = dt > 0.02 ? 2 : 1;
@@ -2005,13 +2119,19 @@ window.__cook = {
       step(1 / 60);
       riseSap(1 / 60);
       liquid.necks.count = 0;
+      if (liquid.goo) liquid.goo.batch.count = 0;
       flowNecks(1 / 60);
     }
   },
   people,
   replay: open,
+  wild,
+  alone(seconds) { quiet = seconds; wild.rest = 99; }, // as if nobody had touched it for that long
   at: (i) => [x[i], y[i], r[i]],
   camera: cam,
+  view,
+  around: () => (state.mode === 'tree' ? [...people.keys()] : [...slots.keys()]),
+  ropes: () => [...[...necks.values()].filter((neck) => neck.line).map((neck) => neck.line), ...[...hands.values()].flatMap((hand) => hand.fingers.filter((finger) => finger.line).map((finger) => finger.line))],
 };
 
 if (phone) $('find').placeholder = 'Search';

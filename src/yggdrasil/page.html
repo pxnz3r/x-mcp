@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>yggdrasil</title>
+<link rel="icon" type="image/svg+xml" href="/*ICON*/">
 <style>
 @font-face { font-family: 'Host Grotesk'; src: /*FONT*/ format('woff2'); font-weight: 300 800; font-display: block; }
 /*CSS*/
@@ -11,13 +12,17 @@
 </head>
 <body data-mode="tree">
 <canvas id="liquid" aria-hidden="true"></canvas>
+<svg id="wild" aria-hidden="true"></svg>
 <img id="face" alt="">
 <div id="labels" aria-hidden="true"></div>
 <nav id="boughs" aria-label="Buckets"></nav>
 
 <header id="top">
-  <div class="pills" id="path"></div>
-  <label class="find"><span class="sr">Find a person</span><input id="find" type="text" autocomplete="off" spellcheck="false" placeholder="Type a name or topic"></label>
+  <div id="way">
+    <button id="home" type="button" aria-label="Back to the tree">/*CROWS*/<span aria-hidden="true">tree</span></button>
+    <div class="pills" id="path"></div>
+  </div>
+  <label class="find"><span class="sr">Find a person</span><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="6" cy="6" r="4.6"/><path d="M9.5 9.5 13 13"/></svg><input id="find" type="text" autocomplete="off" spellcheck="false" placeholder="Type a name or topic"></label>
 </header>
 <p id="found" role="status" aria-live="polite"></p>
 
@@ -30,6 +35,7 @@
   <p id="when"></p>
 </div>
 <button id="mini" type="button" aria-label="Back to the whole tree" hidden></button>
+<div id="signature" role="img" aria-label="Made by pxnz3r">/*SIGNATURE*/</div>
 <p id="fallback" hidden>This page needs WebGL 2. Turn on hardware acceleration in the browser settings, then reload.</p>
 
 <script type="application/json" id="data">/*DATA*/</script>

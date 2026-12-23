@@ -5,7 +5,7 @@ import { XAccessError } from './errors.js';
 import { loadLabels, loadPeople, peoplePaths } from './people.js';
 import { REALMS, sortPeople } from './realms.js';
 import { buildTies, growTree, readingOrder } from './tree.js';
-import { TALL, WIDE, bakeWood } from './wood.js';
+import { TALL, WIDE, bakeWood, crownWood, drawTendons } from './wood.js';
 
 const asset = (name) => new URL(`./yggdrasil/${name}`, import.meta.url);
 const round = (value, places = 1) => Math.round(value * 10 ** places) / 10 ** places;
@@ -33,8 +33,12 @@ export function buildMap(store, labels) {
         ...(neck.wood ? [round(neck.wood.x), round(neck.wood.y), round(neck.wood.r)] : []),
       ]),
       bridges: tree.bridges.map((row) => [index[row.from], index[row.to]]),
-      wood: bakeWood(tree.strands, shape),
-      sap: tree.strands.filter((strand) => strand.realm).map((strand) => ({
+      wood: bakeWood(crownWood(tree.strands), shape),
+      tendons: drawTendons(tree.strands, shape).map((tendon) => ({
+        realm: realmIndex[tendon.realm],
+        points: tendon.points.flatMap((point) => [round(point.x), round(point.y), round(point.r, 2), round(point.age, 3), round(point.z, 2)]),
+      })),
+      sap: crownWood(tree.strands).filter((strand) => strand.realm).map((strand) => ({
         realm: realmIndex[strand.realm],
         main: Boolean(strand.main),
         points: strand.points.map((point) => [round(point.x), round(point.y), round(point.r, 2), round(point.age, 3)]),
@@ -105,15 +109,28 @@ function faces(store) {
   return [...store.order.map(uri), store.me ? uri(store.me.id) : null];
 }
 
+/** Every length in the stylesheet grows with the screen: page.js sets --u. Hairlines, media queries and lengths written as PX stay as they are. */
+const growing = (css) => css.split('\n').map((line) => (line.startsWith('@media') ? line : line.replace(/(?<![\w.])(-?\d*\.?\d+)px/g, (all, n) => (Math.abs(n) <= 1 ? all : `calc(${n}px * var(--u))`)))).join('\n');
+
+/** The hand-written letters: each is filled ink seen through a mask, and a line running along the letter opens that mask, so it writes itself. */
+function signature(source) {
+  const letters = [...source.matchAll(/"([Mm][^"]{40,})"/g)].map(([, d]) => d);
+  const pen = letters.map((d, n) => `<path d="${d}" pathLength="1" style="--n:${n}"/>`).join('');
+  return `<svg viewBox="0 0 209.051 84" aria-hidden="true"><mask id="pen" maskUnits="userSpaceOnUse" x="-12" y="-12" width="233" height="108">${pen}</mask><g mask="url(#pen)">${letters.map((d) => `<path d="${d}"/>`).join('')}</g></svg>`;
+}
+
 function pageHtml(map, facesFile) {
   const read = (name) => readFileSync(asset(name), 'utf8');
   const font = readFileSync(asset('host-grotesk.woff2')).toString('base64');
   const json = JSON.stringify(map).replace(/</g, '\\u003c');
   return read('page.html')
     .replace('/*FONT*/', () => `url(data:font/woff2;base64,${font})`)
-    .replace('/*CSS*/', () => read('page.css'))
+    .replace('/*CSS*/', () => growing(read('page.css')))
+    .replace('/*ICON*/', () => `data:image/svg+xml;base64,${Buffer.from(read('crows.svg').replace('<g ', '<style>@media (prefers-color-scheme: dark) { g { filter: invert(1) } }</style><g ')).toString('base64')}`)
+    .replace('/*CROWS*/', () => read('crows.svg').replace('<svg ', '<svg aria-hidden="true" '))
+    .replace('/*SIGNATURE*/', () => signature(read('signature-paths.ts')))
     .replace('/*DATA*/', () => json)
-    .replace('/*JS*/', () => `(() => {\n${read('gl.js')}\n${read('page.js')}\n})();`)
+    .replace('/*JS*/', () => `(() => {\n${read('gl.js')}\n${read('goo.js')}\n${read('life.js')}\n${read('hand.js')}\n${read('veins.js')}\n${read('crow.js').replace(/^export /gm, '')}\n${read('wild.js')}\n${read('page.js')}\n})();`)
     .replace('/*FACES*/', () => facesFile);
 }
 
