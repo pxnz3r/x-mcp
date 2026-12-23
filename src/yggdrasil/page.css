@@ -1,0 +1,147 @@
+:root {
+  --paper: #fcfcfb;
+  --pale: #ecece9;
+  --ink: #0b0b0c;
+  --soft: #666665;
+  --flow: cubic-bezier(.22, 1, .36, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); -webkit-tap-highlight-color: transparent; }
+body {
+  font: 400 14px/1.45 'Host Grotesk', 'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', sans-serif;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 16px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+#liquid { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#liquid.on-person { cursor: pointer; }
+#liquid.pulling { cursor: grabbing; }
+#face { position: fixed; left: 0; top: 0; width: 400px; height: 400px; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .35s; transform-origin: 0 0; }
+#face.on { opacity: 1; }
+
+/* names that sit under circles */
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.name { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; line-height: 1.25; }
+.name b { display: block; font-weight: 450; font-size: 13px; letter-spacing: -.005em; max-width: 150px; overflow: hidden; text-overflow: ellipsis; margin: 0 auto; }
+.name span { display: block; font-size: 13px; color: var(--soft); max-width: 260px; margin: 2px auto 0; white-space: normal; text-wrap: balance; }
+.name.big b { font-size: 17px; font-weight: 500; letter-spacing: -.015em; max-width: 320px; }
+.name { -webkit-text-stroke: 4px var(--paper); paint-order: stroke fill; }
+.name.plate { padding: 2px 4px; }
+.name.plate[data-side='right'] { text-align: left; }
+.name.plate[data-side='left'] { text-align: right; }
+.name.plate[data-side='right'] :is(b, span) { margin-left: 0; }
+.name.plate[data-side='left'] :is(b, span) { margin-right: 0; }
+.name.in { -webkit-text-stroke: 0; transition: color .2s; }
+.name.in b { font-size: 12.5px; }
+.name.in.two b { white-space: normal; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-wrap: balance; }
+.name.emoji { filter: grayscale(1); }
+.name.in.dark, .name.in.dark span { color: var(--paper); }
+.name.open b { font-size: 15px; font-weight: 500; max-width: none; }
+.name.open span { font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* the nine buckets, set around the crown */
+#boughs button { position: fixed; left: 0; top: 0; padding: 8px 12px; white-space: nowrap; font-size: 15px; font-weight: 450; letter-spacing: -.01em; transition: opacity .3s; }
+#boughs button i { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; margin-left: 6px; font-size: 13px; }
+#boughs.hushed button { opacity: .28; }
+#boughs.hushed button.lit { opacity: 1; }
+#boughs, #rings { transition: opacity .3s; }
+body:not([data-mode='tree']) #boughs, body.finding #boughs { visibility: hidden; }
+body.near #boughs, body.near #rings { opacity: 0; pointer-events: none; visibility: hidden; }
+
+#top { position: fixed; inset: 20px 24px auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 4; }
+#top > * { pointer-events: auto; }
+.pills { display: flex; flex-wrap: wrap; }
+.pills button { position: relative; height: 32px; padding: 0 16px; font-size: 13px; font-weight: 500; transition: color .3s; max-width: 260px; overflow: visible; white-space: nowrap; isolation: isolate; }
+.pills button::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 16px; background: var(--pale); transition: transform .5s var(--flow), background-color .3s; }
+.pills button > span { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 32px; }
+.pills button.on { color: var(--paper); }
+.pills button.on::before { background: var(--ink); }
+.pills button:active::before { transform: scale(.96); }
+.find input { width: 184px; height: 32px; border: 0; border-radius: 16px; background: var(--pale); padding: 0 16px; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); outline: 0; transition: background-color .3s, color .3s; }
+.find input::placeholder { color: var(--soft); opacity: 1; font-weight: 400; }
+.find input:focus, body.finding .find input { background: var(--ink); color: var(--paper); }
+.find input:focus::placeholder { color: #a5a5a3; }
+#found { position: fixed; right: 40px; top: 64px; text-align: right; font-size: 13px; color: var(--soft); z-index: 3; }
+
+/* one bucket */
+#bucket { position: fixed; left: 24px; right: 24px; top: 100px; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px 40px; z-index: 2; pointer-events: none; }
+#bucket h1 { font-size: clamp(56px, 7.2vw, 112px); line-height: .9; font-weight: 450; letter-spacing: -.055em; margin-left: -.05em; }
+#bucket p { margin-top: 16px; color: var(--soft); }
+#bucket ul { list-style: none; padding: 0; justify-content: flex-end; pointer-events: auto; margin-bottom: -6px; }
+#bucket li i { font-style: normal; opacity: .6; font-variant-numeric: tabular-nums; margin-left: 2px; }
+
+/* one person */
+#person { position: fixed; left: 57vw; right: 32px; top: 0; bottom: 0; overflow-y: auto; overscroll-behavior: contain; z-index: 2; outline: 0; scrollbar-width: none; user-select: text; }
+#person::-webkit-scrollbar { display: none; }
+#person > div { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 84px 0 76px; max-width: 540px; }
+#person h1 { font-size: clamp(38px, 4.9vw, 84px); line-height: .96; font-weight: 450; letter-spacing: -.045em; overflow-wrap: anywhere; text-wrap: balance; }
+#person h1.long { font-size: clamp(30px, 3.3vw, 54px); letter-spacing: -.035em; line-height: 1.02; }
+#person .handle { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 16px; font-size: 15px; color: var(--soft); }
+.under { text-decoration: none; color: var(--ink); background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat; transition: background-size .45s var(--flow); }
+#person .about { margin-top: 28px; font-size: 21px; line-height: 1.32; letter-spacing: -.018em; text-wrap: pretty; }
+#person .bio { margin-top: 16px; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; max-width: 460px; }
+#person .pills { margin-top: 24px; }
+#person dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 20px; margin-top: 40px; }
+#person dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+#person dt { font-size: 13px; color: var(--soft); }
+#person dd { font-size: 22px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+#person .facts { margin-top: 40px; color: #3e3e3d; text-wrap: pretty; max-width: 480px; }
+#person .facts + .facts { margin-top: 12px; }
+#person .said { margin-top: 40px; padding-right: 128px; }
+#person .said h2 { font-size: 13px; font-weight: 400; color: var(--soft); margin-bottom: 4px; }
+#person .said a { display: block; text-decoration: none; padding: 8px 0; overflow-wrap: anywhere; transition: transform .45s var(--flow); }
+#person .said p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#person .said time { color: var(--soft); font-size: 13px; }
+
+/* rings: a core sample of the follows, oldest on the left */
+#rings { position: fixed; left: 50%; bottom: 20px; width: min(560px, 46vw); transform: translateX(-50%); transition: opacity .4s, transform .6s var(--flow); }
+#core { width: 100%; height: 30px; display: block; }
+#time { position: absolute; inset: 0 0 auto; width: 100%; height: 30px; opacity: 0; cursor: ew-resize; margin: 0; }
+#rings:has(#time:focus-visible) #core { outline: 2px solid var(--ink); outline-offset: 5px; border-radius: 6px; }
+#when { margin-top: 4px; text-align: center; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+#when b { font-weight: 500; color: var(--ink); }
+body:not([data-mode='tree']) #rings, body.finding #rings { opacity: 0; pointer-events: none; transform: translate(-50%, 20px); visibility: hidden; }
+
+#mini { position: fixed; left: 20px; bottom: 16px; width: 136px; height: 96px; z-index: 3; }
+body[data-mode='bucket'] #mini { left: auto; right: 20px; top: 92px; bottom: auto; width: 160px; }
+#fallback { position: fixed; inset: 45% 20px auto; text-align: center; }
+
+@media (hover: hover) {
+  .pills button:not(.on):hover::before { transform: scale(1.06, 1.1); background: #e0e0dc; }
+  .under:hover { background-size: 0 1px; background-position: 100% 100%; }
+  #person .said a:hover { transform: translateX(8px); }
+  .find input:hover:not(:focus) { background: #e0e0dc; }
+  body.finding .find input:hover { background: var(--ink); }
+}
+@media (max-width: 760px) {
+  #top { inset: 12px 12px auto; gap: 8px; }
+  .pills button { padding: 0 14px; max-width: 34vw; height: 40px; }
+  .pills button::before { border-radius: 20px; }
+  .pills button > span { line-height: 40px; }
+  .find input { width: 148px; height: 40px; border-radius: 20px; font-size: 16px; }
+  #rings { width: calc(100vw - 40px); bottom: 12px; }
+  #boughs { position: fixed; inset: auto 20px 84px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  #boughs button { position: static; min-height: 44px; padding: 0; display: flex; justify-content: space-between; align-items: center; }
+  #boughs button i { margin-left: 4px; }
+  body[data-mode='person'] #path button:nth-child(2) { display: none; }
+  #bucket { left: 20px; right: 0; top: 80px; display: block; }
+  #bucket h1 { font-size: 52px; }
+  #bucket p { margin-top: 10px; padding-right: 20px; }
+  #bucket ul { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; margin: 14px 0 0; padding-right: 32px; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  #bucket .pills button { max-width: none; }
+  #person { left: 20px; right: 20px; top: max(53vh, 440px); }
+  #person > div { padding: 16px 0 48px; justify-content: flex-start; }
+  #person h1, #person h1.long { font-size: 36px; }
+  #person .about { font-size: 18px; margin-top: 20px; }
+  #person dl { gap: 12px; }
+  #person dd { font-size: 18px; }
+  #person .said { padding-right: 0; }
+  #mini { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition-duration: .01ms !important; }
+}

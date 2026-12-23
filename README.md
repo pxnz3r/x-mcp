@@ -10,6 +10,7 @@ Read, search, organize, and export your own X (Twitter) bookmarks from an AI age
 - Media URLs and downloads at full quality, with cobalt as a fallback
 - Link cards with real OG images and titles, cached locally
 - Standalone HTML viewer with filters, a media lightbox, and link previews
+- A map of the people you follow, drawn as a tree
 
 ## Requirements
 
@@ -122,6 +123,8 @@ node src/cli.js folder-delete "Papers"
 node src/cli.js tag claude 1759123456789012345
 node src/cli.js links                    # fetch OG images for link cards
 node src/cli.js view
+node src/cli.js people sync --wait       # capture the people you follow
+node src/cli.js people                   # draw them as a tree
 node src/cli.js media 1759123456789012345 --download
 node src/cli.js media --backfill --dry-run   # local copies of all bookmark media: estimate first
 node src/cli.js media --backfill --max-video-mb 20
@@ -147,6 +150,36 @@ Every command accepts `--json`. Full reference: [docs/CLI.md](docs/CLI.md).
 - Every post has a local URL: `file:///.../data/view.html#post=<id>` opens the viewer scrolled to that post. The same URL is returned as `localUrl` by `list`, `search`, and `get`
 
 Regenerate after a sync or after changing folders and tags. The viewer is read-only and makes no requests of its own beyond image CDNs; link previews are fetched once by `links` and stored in the cache.
+
+## People map
+
+A tree grown from the people you follow. Each face is a person, placed in the order you followed them, on the bough for what they do (design, code, art, AI, trading and so on). People who follow you back hang from the roots.
+
+```bash
+node src/cli.js people sync --wait   # read from X
+node src/cli.js people               # write data/yggdrasil.html and open it
+```
+
+`people sync` reads your own account, your following list, who among them follows each person, and one page of each person's recent posts, then saves their pictures. X allows about 50 people per 15 minutes for the last two, so a large list takes hours. `--wait` sits the pauses out. Without it the run stops and tells you to rerun; progress is saved every 10 people. `--refresh` refetches rows that are less than 30 days old. `people` itself makes no requests to X.
+
+Everything stays in `data/` and nothing is posted. The page needs a browser with WebGL 2.
+
+| Do this | To |
+| --- | --- |
+| Point at a face | See who it is |
+| Click a face | Open that person |
+| Click the background | Go back |
+| Pull a face | Drag it around |
+| Drag the background | Move around the tree |
+| Scroll or pinch | Zoom the tree, or scroll a bucket |
+| Type | Find a name or topic; `Enter` opens the best match |
+| `Esc` | Clear the search, then step back to the whole tree |
+| Arrow keys | Move between faces |
+| Timeline at the bottom | Grow the tree up to a given follow |
+
+Links into the page: `data/yggdrasil.html#p=<handle>` opens a person, `#b=<bucket id>` a bucket, `#q=<text>` a search, and `#t=<n>` the tree at the nth follow.
+
+The buckets are guessed from bios, posts and who people are tied to. Correct them in `data/people-labels.json` (format in [SKILL.md](SKILL.md#people-map)).
 
 ## Local media
 
@@ -212,7 +245,7 @@ Automation on a private endpoint is what can get an account flagged, so reads an
 - A persisted budget of 30 writes per hour (`X_MAX_WRITES_PER_HOUR`) applies across processes.
 - Writes stop at the first auth, entitlement, rate-limit, or transaction error.
 - Sync is incremental by default, so routine runs cost one request.
-- Only bookmarks and folders are touched. No likes, follows, posts, or DMs.
+- Writes only ever touch bookmark folders. No likes, follows, posts, or DMs. Reads cover your bookmarks and folders, and for `people sync` your following list and those people's profiles and posts.
 
 Maximum safety: leave writes off and use local folders.
 
@@ -277,7 +310,7 @@ Cookies are a full session. `.env`, `auth.json`, and `data/` are gitignored, and
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The people map bundles the Host Grotesk font under the SIL Open Font License, see [FONT-LICENSE.txt](src/yggdrasil/FONT-LICENSE.txt).
 
 The article-to-Markdown conversion and the thread approach are ported from [x-md](https://github.com/pc-style/x-md) (MIT).
 

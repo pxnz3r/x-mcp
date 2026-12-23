@@ -35,6 +35,12 @@ CLI (src/cli.js)          MCP server (src/mcp.js)
 | `src/viewer.js` | Generates the standalone `data/view.html` viewer from the store plus `src/viewer/page.css` and `src/viewer/page.js` |
 | `src/mcp.js` | Registers the MCP tools and maps errors to text results |
 | `src/cli.js` | Command-line interface |
+| `src/people.js` | Captures the people you follow (profiles, who follows whom, recent posts, pictures) into `data/people.json` and `data/people/` |
+| `src/realms.js` | Sorts each person into weighted buckets; `data/people-labels.json` overrides |
+| `src/tree.js` | Scores ties between people and places them on the tree, deterministically |
+| `src/wood.js` | Draws the trunk, boughs and roots, and bakes them into a distance field. Two shapes: a wide crown for desktops, a tall one for phones |
+| `src/people-viewer.js` | Assembles the map data and writes `data/yggdrasil.html` and `data/yggdrasil-faces.js` |
+| `src/yggdrasil/` | The page: `page.html`, `page.css`, `page.js`, `gl.js` (WebGL 2) and the Host Grotesk font |
 
 ## Request pipeline
 
@@ -110,6 +116,10 @@ Other files under `data/`:
 | `rate.json` | Cooldown timestamp and write timestamps for the hourly budget |
 | `view.html` | Generated viewer, embeds a snapshot of the store |
 | `media/` | Downloaded photos, videos, GIFs |
+| `people.json` | Your account, the people you follow, who follows whom, recent posts |
+| `people-labels.json` | Optional hand or agent written bucket overrides |
+| `people/` | Avatars and banners |
+| `yggdrasil.html`, `yggdrasil-faces.js` | Generated people map |
 
 `data/` is gitignored. It contains personal content and must never be published.
 

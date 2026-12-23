@@ -103,3 +103,28 @@ Bookmark media is kept on disk in `data/media/<bookmark id>/` so references can 
 ## Viewer
 
 `node src/cli.js view` regenerates `data/view.html` and opens it. Use it when the user wants to browse visually. Regenerate after any sync or organization change.
+
+## People map
+
+A map of the people the user follows, CLI only (no MCP tool). `node src/cli.js people` draws it from the saved data without contacting X. `node src/cli.js people sync` reads from X and can run for hours, so ask before starting it.
+
+- Read `data/people.json` for questions about who the user follows. `order` is newest follow first; `people[id]` is the profile, `knownBy[id].ids` the followed accounts that follow them, `talk[id]` who they talk to and their recent posts. It is personal data: quote only what the question needs.
+- Write `data/people-labels.json` to correct the buckets or add a note, then rerun `people`. Keep the entries already there.
+
+```json
+{ "<id>": { "realms": { "<bucket>": 1, "<another bucket>": 0.5 }, "about": "One plain sentence.", "kind": "..." } }
+```
+
+Weights are positive numbers, relative to the strongest; up to three are kept. Leave `realms` out to keep the guessed buckets. `about` shows on the person's page. `kind` is a free note the map does not read.
+
+| Bucket id | Who |
+| --- | --- |
+| `design` | designers |
+| `craft` | design engineers |
+| `image` | image makers: shaders, 3D, motion and art |
+| `studio` | studios, awards and curators |
+| `tools` | software |
+| `ai` | AI labs and researchers |
+| `trade` | traders |
+| `chain` | crypto projects |
+| `degen` | web3 people |

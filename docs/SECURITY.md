@@ -12,6 +12,8 @@ This tool acts as your logged-in X session. Treat the credentials like a passwor
 | `data/view.html` | local | Same content, rendered |
 | `data/media/` | local | Downloaded media |
 | `data/rate.json` | local | Only timestamps |
+| `data/people.json`, `data/people-labels.json`, `data/people/` | local | Who you follow, who follows whom, their recent posts, notes and pictures |
+| `data/yggdrasil.html`, `data/yggdrasil-faces.js` | local | Same people, rendered |
 
 `.env`, `.env.*` (except `.env.example`), `auth.json`, `credentials.json`, `data/`, and export files are gitignored. Keep it that way.
 
@@ -29,7 +31,7 @@ This tool acts as your logged-in X session. Treat the credentials like a passwor
 | `x.com` | Any X operation | Your cookies, normal web headers |
 | `x.com/i/jf/` and `abs.twimg.com` | Query id scan, at most once per 24h | No cookies |
 | `raw.githubusercontent.com` | Query id registry lookup | No cookies |
-| `pbs.twimg.com` | Image thumbnails in the viewer | No cookies |
+| `pbs.twimg.com` | Image thumbnails in the viewer; avatars and banners during `people sync` | No cookies |
 | Sites behind your bookmarked links | `links` preview fetch, once per link per 14 days | The URL only, no cookies |
 | Any host with an OG image | Link card images in the viewer, hotlinked by your browser | Normal image request |
 | Your `COBALT_API_URL` | Video and GIF resolution | The media URL only |

@@ -23,6 +23,8 @@ import {
 import { XAccessError } from './errors.js';
 import { toMarkdown } from './normalize.js';
 import { downloadStoredMedia } from './media.js';
+import { syncFollowing, syncImages, syncKnownBy, syncTalk } from './people.js';
+import { viewPeople } from './people-viewer.js';
 import { describeSafety } from './safety.js';
 import { openViewer, viewBookmarks } from './viewer.js';
 
@@ -45,6 +47,8 @@ Usage:
   node src/cli.js tags [--json]
   node src/cli.js links [--limit 400] [--refresh] [--json]
   node src/cli.js view [--no-open] [--out FILE] [--json]
+  node src/cli.js people [--no-open] [--out FILE] [--json]     map of the people you follow
+  node src/cli.js people sync [--wait] [--refresh] [--json]    fetch what the map is drawn from
   node src/cli.js media <post id> [--index 0] [--download] [--out DIR] [--json]
   node src/cli.js media --backfill [--dry-run] [--max-video-mb N] [--id POST] [--json]
   node src/cli.js export [--format markdown|json] [--out FILE]
@@ -83,6 +87,34 @@ function printItems(items, folders = {}) {
   items.forEach((item, index) => printItem(item, index, folders));
 }
 
+function peopleProgress({ stage, done, total, seconds }) {
+  if (stage === 'pause') console.error(`  rate limited; waiting ${Math.ceil(seconds / 60)} min, then continuing`);
+  else if (stage === 'following') console.error(`  ${done} people you follow`);
+  else if (stage === 'images' || done % 10 === 0 || done === total) console.error(`  ${stage} ${done}/${total}`);
+}
+
+async function syncPeople({ wait, refresh }) {
+  const options = { wait, refresh, onProgress: peopleProgress };
+  const steps = [
+    ['following', 'Following list', syncFollowing],
+    ['images', 'Pictures', syncImages],
+    ['knownBy', 'Who follows whom (about 50 people per 15 minutes)', syncKnownBy],
+    ['talk', 'Recent posts (about 50 people per 15 minutes)', syncTalk],
+  ];
+  const result = {};
+  for (const [key, label, step] of steps) {
+    console.error(label);
+    try {
+      result[key] = await step(options);
+    } catch (error) {
+      if (wait || error.status !== 429) throw error;
+      result.stopped = 'rate-limited';
+      break;
+    }
+  }
+  return result;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -119,7 +151,7 @@ async function main() {
   });
 
   const [command, ...rest] = positionals;
-  if (!command || values.help) {
+  if (!command || command === 'help' || values.help) {
     console.log(HELP);
     return;
   }
@@ -382,6 +414,28 @@ async function main() {
       if (json) return console.log(JSON.stringify(result, null, 2));
       console.log(`Viewer: ${result.path}`);
       console.log(`${result.items} posts, ${result.folders} folders, ${result.tags} tags.`);
+      return;
+    }
+
+    case 'people': {
+      if (rest[0] === 'sync') {
+        const result = await syncPeople({ wait: values.wait === true, refresh: values.refresh === true });
+        if (json) return console.log(JSON.stringify(result, null, 2));
+        if (result.stopped) console.log('X rate limited the sync. Progress is saved; rerun "people sync" in about 15 minutes, or add --wait.');
+        else console.log('People synced. Draw the map: node src/cli.js people');
+        return;
+      }
+      if (rest[0]) throw new XAccessError(`Unknown people command: ${rest[0]}`, { hint: 'node src/cli.js people [sync]' });
+      const result = viewPeople({ out: values.out ?? null });
+      if (!values['no-open']) {
+        try {
+          openViewer(result.path);
+        } catch {
+        }
+      }
+      if (json) return console.log(JSON.stringify(result, null, 2));
+      console.log(`Map: ${result.path}`);
+      console.log(`${result.people} people, ${result.ties} ties.`);
       return;
     }
 

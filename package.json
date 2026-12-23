@@ -21,7 +21,9 @@
     "view": "node src/cli.js view",
     "export": "node src/cli.js export",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "links": "node src/cli.js links"
+    "links": "node src/cli.js links",
+    "people": "node src/cli.js people",
+    "test": "node --test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

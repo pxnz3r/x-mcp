@@ -23,6 +23,8 @@ Every command accepts `--json` for machine-readable output and `--help` / `-h`.
 | `tags` | List tags with counts |
 | `links` | Fetch OG images and titles for external links |
 | `view` | Generate and open the HTML viewer |
+| `people` | Draw and open the map of the people you follow |
+| `people sync` | Capture what the map is drawn from |
 | `media` | Resolve or download post media |
 | `export` | Markdown or JSON export |
 | `safety` | Current write gate, cooldown, and budget |
@@ -90,6 +92,17 @@ node src/cli.js view [--no-open] [--out FILE] [--json]
 ```
 
 Writes `data/view.html` by default and opens it in the default browser. Clicking media opens a lightbox in place; `Esc` or a click outside closes it. External links render as cards when `links` has run. `data/view.html#post=<id>` opens the viewer scrolled to one post and highlights it.
+
+## People map
+
+```powershell
+node src/cli.js people sync [--wait] [--refresh] [--json]
+node src/cli.js people [--no-open] [--out FILE] [--json]
+```
+
+`people sync` runs four steps in order: following list, pictures, who follows whom, recent posts. Progress goes to stderr. The last two are rate limited to about 50 people per 15 minutes. `--wait` sleeps through the pauses; without it the run stops, exits 0, and says to rerun (`--json` then includes `"stopped": "rate-limited"`). Rows are saved every 10 people and kept for 30 days; `--refresh` refetches them.
+
+`people` reads `data/people.json` and writes `data/yggdrasil.html` with `yggdrasil-faces.js` beside it, then opens the page. It makes no X requests. Page anchors: `#p=<handle>`, `#b=<bucket id>`, `#q=<text>`, `#t=<n>`.
 
 ## Media and export
 

@@ -33,12 +33,13 @@ node src/cli.js doctor  # live smoke test against your account
 node src/cli.js view    # regenerate the viewer
 ```
 
-There is no test suite. Verification is manual and uses the real session:
+`npm test` (`node --test`) covers the people map offline with made-up people. The rest is verified by hand against the real session:
 
 1. `node --check` on every changed file.
-2. `node src/cli.js doctor` for cookies, identity, and one live page.
-3. The affected command with a small limit.
-4. `npm run check:secrets` when touching config, docs, or gitignore.
+2. `npm test` when touching the people map.
+3. `node src/cli.js doctor` for cookies, identity, and one live page.
+4. The affected command with a small limit.
+5. `npm run check:secrets` when touching config, docs, or gitignore.
 
 Offline paths (search, folders, tags, viewer, export) can be exercised without network access, which is useful for UI changes.
 
