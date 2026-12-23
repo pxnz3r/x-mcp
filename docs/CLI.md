@@ -102,6 +102,13 @@ node src/cli.js export --format json [--out FILE]
 
 `--out` on `media` means a directory; on `export` it means a file. Media downloads default to `data/media/<post id>/`.
 
+```powershell
+node src/cli.js media --backfill --dry-run
+node src/cli.js media --backfill --max-video-mb 20 [--id POST] [--json]
+```
+
+`--backfill` saves every cached post's media to `data/media/<post id>/` and records `localPath`, `localPreview`, `localFrames` (or `localError`) on each media entry. `--dry-run` prints the count, estimated size and a per-cap table and downloads nothing. A run over 4 GB (or within 1 GB of a full disk) refuses to start. Exits 1 when any item failed; rerun to retry. See the README's "Local media" section.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -25,6 +25,23 @@ export function saveStore(store) {
   renameSync(tmp, paths.store);
 }
 
+/** A refreshed post carries fresh media without the local* fields `media.js` wrote; carry them over. */
+function keepLocalMedia(next, previous) {
+  if (!next || !previous?.length) return next;
+  return next.map((entry, index) => {
+    const old = previous.find((p) => p.url && p.url === entry.url) ?? (previous[index]?.type === entry.type ? previous[index] : null);
+    if (!old) return entry;
+    const local = Object.fromEntries(Object.entries(old).filter(([key]) => key.startsWith('local')));
+    return { ...local, ...entry };
+  });
+}
+
+/** `article.images` (written by media.js) survives a refetch of the article; the next media run re-reads its URLs. */
+function keepArticleImages(next, previous) {
+  if (!next || next === previous || !previous?.images || next.images) return next;
+  return { ...next, images: previous.images };
+}
+
 export function upsertItems(store, items) {
   const now = new Date().toISOString();
   let added = 0;
@@ -37,9 +54,15 @@ export function upsertItems(store, items) {
         ...previous,
         ...item,
         // a bookmark page carries only the article preview; keep the full text an expand already fetched
-        article: item.article?.markdown || !previous.article?.markdown ? (item.article ?? previous.article ?? null) : previous.article,
+        article: keepArticleImages(
+          item.article?.markdown || !previous.article?.markdown ? (item.article ?? previous.article ?? null) : previous.article,
+          previous.article,
+        ),
         // a deleted or hidden quoted post comes back as null; keep the copy already cached
-        quoted: item.quoted ?? previous.quoted ?? null,
+        quoted: item.quoted
+          ? { ...item.quoted, media: keepLocalMedia(item.quoted.media, previous.quoted?.media), article: keepArticleImages(item.quoted.article, previous.quoted?.article) }
+          : (previous.quoted ?? null),
+        media: keepLocalMedia(item.media, previous.media),
         expanded: item.expanded ?? previous.expanded,
         folderIds: item.folderIds ?? previous.folderIds ?? [],
         tags: item.tags ?? previous.tags ?? [],

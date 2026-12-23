@@ -235,7 +235,8 @@ export function normalizeTweet(input, depth = 0) {
   if (!item.id) return null;
 
   if (depth < 2) {
-    const quoted = legacy.quoted_status_result?.result;
+    // GraphQL puts the quoted post on the result next to `legacy`; retweets live inside `legacy`
+    const quoted = result.quoted_status_result?.result ?? legacy.quoted_status_result?.result;
     if (quoted) {
       const nested = normalizeTweet(quoted, depth + 1);
       if (nested) {
@@ -428,6 +429,8 @@ export function toMarkdown(item, folderNames = [], tags = []) {
   for (const link of item.links) lines.push(`- link: ${link.url}`);
   for (const media of item.media) {
     lines.push(`- media (${media.type}): ${media.url}`);
+    if (media.localPath) lines.push(`  local: data/${media.localPath}`);
+    if (media.localFrames?.length) lines.push(`  frames: ${media.localFrames.map((f) => `data/${f}`).join(', ')}`);
     if (media.alt) lines.push(`  alt: ${media.alt}`);
   }
   const article = item.article ?? item.quoted?.article;

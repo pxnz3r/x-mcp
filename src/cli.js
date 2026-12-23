@@ -22,6 +22,7 @@ import {
 } from './actions.js';
 import { XAccessError } from './errors.js';
 import { toMarkdown } from './normalize.js';
+import { downloadStoredMedia } from './media.js';
 import { describeSafety } from './safety.js';
 import { openViewer, viewBookmarks } from './viewer.js';
 
@@ -45,6 +46,7 @@ Usage:
   node src/cli.js links [--limit 400] [--refresh] [--json]
   node src/cli.js view [--no-open] [--out FILE] [--json]
   node src/cli.js media <post id> [--index 0] [--download] [--out DIR] [--json]
+  node src/cli.js media --backfill [--dry-run] [--max-video-mb N] [--id POST] [--json]
   node src/cli.js export [--format markdown|json] [--out FILE]
   node src/cli.js safety
   node src/cli.js cobalt-check
@@ -99,6 +101,8 @@ async function main() {
       out: { type: 'string' },
       format: { type: 'string' },
       download: { type: 'boolean' },
+      backfill: { type: 'boolean' },
+      'max-video-mb': { type: 'string' },
       full: { type: 'boolean' },
       refresh: { type: 'boolean' },
       sync: { type: 'boolean' },
@@ -178,6 +182,11 @@ async function main() {
         console.log('X rate limited a page. Everything fetched so far is saved; wait for the cooldown, then rerun sync.');
       }
       if (result.stoppedReason === 'auth') console.log('Stopped on an auth error. Refresh the cookies, then rerun sync.');
+      if (result.media?.error) console.log(`Media not saved: ${result.media.error}`);
+      else if (result.media) {
+        console.log(`Saved media for new posts: ${result.media.saved} item(s), ${(result.media.bytes / 1e6).toFixed(1)} MB` +
+          (result.media.failed ? `, ${result.media.failed} failed (retried next sync)` : '') + '.');
+      }
       if (result.addedIds.length && values['no-expand'] !== true && !result.stoppedReason) {
         const expanded = await expandBookmarks({ ids: result.addedIds, limit: result.addedIds.length });
         console.log(`Expanded ${expanded.fetched} new bookmark(s) with their threads, replies and articles` +
@@ -377,6 +386,38 @@ async function main() {
     }
 
     case 'media': {
+      if (values.backfill) {
+        const gb = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`);
+        const result = await downloadStoredMedia({
+          ids: values.id ? [values.id] : null,
+          maxVideoMb: values['max-video-mb'] ? Number(values['max-video-mb']) : null,
+          dryRun: values['dry-run'] === true,
+          onProgress: json ? null : ({ done, total, bytes }) => {
+            if (done % 25 === 0 || done === total) console.log(`  ${done}/${total}  ${gb(bytes)}`);
+          },
+        });
+        if (json) return console.log(JSON.stringify(result, null, 2));
+        console.log(`${result.entries} media item(s) in ${result.posts} post(s) to fetch, about ${gb(result.estimateBytes)}; ` +
+          `${gb(result.freeBytes)} free, limit ${gb(result.limitBytes)}.`);
+        if (!result.ffmpeg) console.log('ffmpeg not found: video frames skipped (install ffmpeg and rerun to add them).');
+        if (result.videosOverCap) console.log(`${result.videosOverCap} video(s) over ${result.maxVideoMb} MB: preview and frames only.`);
+        if (result.dryRun) {
+          console.log('\nEstimated size of all media by video cap:');
+          for (const row of result.capTable) {
+            console.log(`  ${row.maxVideoMb == null ? 'no cap ' : `${String(row.maxVideoMb).padStart(3)} MB  `} ${String(row.videos).padStart(4)}/${row.of} videos  ${gb(row.estimateBytes)}`);
+          }
+          const fits = result.capTable.filter((row) => row.maxVideoMb != null && row.estimateBytes <= result.limitBytes).at(-1);
+          if (result.overBudget) {
+            console.log(fits ? `\nOver the limit: the largest cap that fits is --max-video-mb ${fits.maxVideoMb}.` : '\nOver the limit even at a 10 MB cap; pass a smaller --max-video-mb.');
+          }
+          return;
+        }
+        console.log(`Saved ${result.saved}, failed ${result.failed}, downloaded ${gb(result.bytes)}.`);
+        for (const [cause, count] of Object.entries(result.causes)) console.log(`  failed ${cause}: ${count}`);
+        if (result.stoppedReason) console.log(`Stopped: ${result.stoppedReason}. Rerun to resume; finished files are kept.`);
+        if (result.failed) process.exitCode = 1;
+        return;
+      }
       if (!rest[0]) throw new XAccessError('Missing post id.', { hint: 'node src/cli.js media <post id> [--download]' });
       const index = values.index != null ? Number(values.index) : null;
       if (values.download) {

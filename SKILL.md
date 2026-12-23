@@ -85,6 +85,21 @@ Only with `scope: "x"`, and only when the user explicitly asks for real X folder
 - Exports and the viewer contain personal content. Treat them as private.
 - Media downloads go to `data/media/` by default. Report paths, not file contents.
 
+## Local media files
+
+Bookmark media is kept on disk in `data/media/<bookmark id>/` so references can be opened with a plain file read, no download at run time. That covers the post's own media (`00.jpg`), the quoted post's (`<quoted id>-00.jpg`), the article cover and inline images (`a-00.jpg`, listed in `article.images`), and media in the parents, the author's thread and the author's replies (`<post id>-00.jpg`). Other people's replies are not saved. Each of those media entries may carry:
+
+| Field | What it is (paths relative to `data/`) |
+| --- | --- |
+| `localPath` | The photo at original size, the GIF's mp4, or the video's highest-bitrate mp4 |
+| `localPreview` | The video or GIF poster jpg |
+| `localFrames` | 4 jpg stills at 10/35/60/85% of a video, max 1280 px wide (ffmpeg) |
+| `localError` | Why the last download failed; retried on the next run |
+
+- Open `localPath` (or `localFrames` when you can only read images) before falling back to `url`. `bookmark_get` Markdown lists them as `local:` and `frames:`.
+- A video over the size cap has `localPreview` and `localFrames` but no `localPath`.
+- `sync` saves media for new posts (videos up to 100 MB). Older posts: `node src/cli.js media --backfill --dry-run` first; it reports the estimate and refuses to start above 4 GB, so pass `--max-video-mb N`. Never run a backfill without the user's go-ahead.
+
 ## Viewer
 
 `node src/cli.js view` regenerates `data/view.html` and opens it. Use it when the user wants to browse visually. Regenerate after any sync or organization change.

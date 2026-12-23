@@ -30,6 +30,7 @@ import {
 } from './store.js';
 import { enrichLinkPreviews } from './linkpreview.js';
 import { localUrlFor } from './localurl.js';
+import { SYNC_MAX_VIDEO_MB, downloadStoredMedia } from './media.js';
 import { getClient } from './x.js';
 
 const MAX_PAGE = 100;
@@ -201,6 +202,17 @@ export async function listBookmarks({ limit = 20, cursor = null, folder = null }
   };
 }
 
+/** Local copies of these posts' media; the posts are already saved, so a budget refusal is reported, not thrown. */
+async function saveMediaFor(ids) {
+  if (!ids.length) return null;
+  try {
+    return await downloadStoredMedia({ ids, maxVideoMb: SYNC_MAX_VIDEO_MB });
+  } catch (error) {
+    if (!(error instanceof XAccessError)) throw error;
+    return { error: error.message, hint: error.hint };
+  }
+}
+
 export async function syncBookmarks({ maxPages = 50, pageSize = 20, incremental = true } = {}) {
   const client = getClient();
   const store = loadStore();
@@ -245,6 +257,8 @@ export async function syncBookmarks({ maxPages = 50, pageSize = 20, incremental 
 
   saveStore(store);
 
+  const media = await saveMediaFor(addedIds);
+
   return {
     pages,
     added,
@@ -255,6 +269,7 @@ export async function syncBookmarks({ maxPages = 50, pageSize = 20, incremental 
     stoppedEarly: pages >= maxPages,
     stoppedReason,
     addedIds,
+    media,
   };
 }
 
@@ -282,6 +297,7 @@ export async function expandBookmarks({ ids = null, limit = 50, refresh = false,
   let skipped = 0;
   let failed = 0;
   let stoppedReason = null;
+  const fetchedIds = [];
 
   for (let i = 0; i < todo.length; i += 1) {
     const item = store.items[todo[i]];
@@ -296,6 +312,7 @@ export async function expandBookmarks({ ids = null, limit = 50, refresh = false,
       if (fresh) upsertItems(store, [fresh]);
       store.items[item.id].expanded = { at: new Date().toISOString(), conversation };
       fetched += 1;
+      fetchedIds.push(item.id);
     } catch (error) {
       // a 429 now, or a cooldown left by an earlier run (the queue refuses to send during it)
       if (error?.status === 429 || cooldownRemainingMs() > 0) {
@@ -323,8 +340,10 @@ export async function expandBookmarks({ ids = null, limit = 50, refresh = false,
   }
   saveStore(store);
 
+  // threads, author replies and full articles bring their own images
+  const media = await saveMediaFor(fetchedIds);
   const remaining = Object.values(store.items).filter((item) => !item.expanded).length;
-  return { fetched, skipped, failed, remaining, stoppedReason };
+  return { fetched, skipped, failed, remaining, stoppedReason, media };
 }
 
 export function searchBookmarks({ query, author, since, until, media, folder, tag, limit = 50 } = {}) {

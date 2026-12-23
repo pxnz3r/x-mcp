@@ -222,8 +222,9 @@
     shownMedia.forEach(function (m, index) {
       var cell = el(interactive ? 'button' : 'div', 'm');
       if (interactive) { cell.type = 'button'; cell.setAttribute('aria-label', m.alt || ('Open ' + (m.type || 'media'))); }
-      if (m.preview || m.url) {
-        var img = el('img'); img.loading = 'lazy'; img.alt = m.alt || ''; img.src = m.preview || m.url;
+      var thumb = m.localPreview || (m.type === 'photo' && m.local) || m.preview || m.url;
+      if (thumb) {
+        var img = el('img'); img.loading = 'lazy'; img.alt = m.alt || ''; img.src = thumb;
         cell.appendChild(img);
       }
       if (m.type === 'video' || m.type === 'gif') { var p = el('span', 'play'); p.innerHTML = ICON.play; cell.appendChild(p); }
@@ -455,7 +456,7 @@
       }
       listEl = null;
       if ((m = /^(#{1,6}) (.*)$/.exec(line))) { flush(); host.appendChild(inline(el(m[1].length <= 2 ? 'h3' : 'h4'), m[2])); i += 1; continue; }
-      if ((m = /^!\[[^\]]*\]\((https?:[^)\s]+)\)$/.exec(line.trim()))) {
+      if ((m = /^!\[[^\]]*\]\(((?:https?:|[\w.%-]+\/)[^)\s]+)\)$/.exec(line.trim()))) {
         flush(); var im = el('img'); im.loading = 'lazy'; im.alt = ''; im.src = m[1]; host.appendChild(im); i += 1; continue;
       }
       if (/^-{3,}$/.test(line.trim())) { flush(); host.appendChild(el('hr')); i += 1; continue; }
@@ -652,17 +653,17 @@
     if (lbReturn) lbReturn.focus({ preventScroll: true });
   }
   function openLightbox(m) {
-    if (!m || !(m.url || m.preview)) return;
+    if (!m || !(m.local || m.url || m.preview)) return;
     var lb = $('lb');
     lbReturn = document.activeElement;
     lb.textContent = '';
     var node;
-    if ((m.type === 'video' || m.type === 'gif') && m.url) {
+    if ((m.type === 'video' || m.type === 'gif') && (m.local || m.url)) {
       node = el('video');
-      node.src = m.url; node.controls = true; node.autoplay = true; node.playsInline = true; node.loop = m.type === 'gif';
+      node.src = m.local || m.url; node.controls = true; node.autoplay = true; node.playsInline = true; node.loop = m.type === 'gif';
     } else {
       node = el('img');
-      node.src = m.url || m.preview; node.alt = m.alt || '';
+      node.src = m.local || m.url || m.localPreview || m.preview; node.alt = m.alt || '';
     }
     node.tabIndex = -1;
     lb.appendChild(node);

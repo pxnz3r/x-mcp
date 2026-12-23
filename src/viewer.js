@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { paths } from './config.js';
 import { localUrlFor } from './localurl.js';
@@ -8,7 +8,18 @@ import { allItems, folderPath, loadStore, tagCounts } from './store.js';
 const PAGE_CSS = readFileSync(new URL('./viewer/page.css', import.meta.url), 'utf8');
 const PAGE_JS = readFileSync(new URL('./viewer/page.js', import.meta.url), 'utf8');
 
-function postData(post) {
+function mediaData(entry, viewerPath) {
+  return {
+    type: entry.type,
+    url: entry.url,
+    preview: entry.preview ?? null,
+    local: localHref(entry.localPath, viewerPath),
+    localPreview: localHref(entry.localPreview, viewerPath),
+    alt: entry.alt ?? null,
+  };
+}
+
+function postData(post, viewerPath) {
   return {
     id: post.id ?? null,
     username: post.author?.username ?? null,
@@ -17,25 +28,36 @@ function postData(post) {
     text: post.text ?? '',
     url: post.url ?? null,
     likes: post.likes ?? 0,
-    media: (post.media ?? []).map((entry) => ({ type: entry.type, url: entry.url, preview: entry.preview ?? null, alt: entry.alt ?? null })),
+    media: (post.media ?? []).map((entry) => mediaData(entry, viewerPath)),
     links: (post.links ?? []).map((link) => ({ url: link.url, display: link.display ?? link.url })),
     inReplyTo: post.inReplyTo ? { username: post.inReplyTo.author?.username ?? null, text: post.inReplyTo.text ?? '' } : null,
   };
 }
 
-function conversationData(convo) {
+function conversationData(convo, viewerPath) {
   if (!convo) return {};
+  const posts = (list) => list.map((post) => postData(post, viewerPath));
   return {
-    above: convo.above.map(postData),
-    thread: convo.thread.map(postData),
-    authorReplies: convo.authorReplies.map(postData),
-    replies: convo.replies.map(postData),
+    above: posts(convo.above),
+    thread: posts(convo.thread),
+    authorReplies: posts(convo.authorReplies),
+    replies: posts(convo.replies),
   };
 }
 
-function articleData(article) {
+/** Article with its cover and inline images pointed at the local copies media.js saved. */
+function articleData(article, viewerPath) {
   if (!article) return null;
-  return { title: article.title, url: article.url, cover: article.cover, text: article.markdown ?? article.preview ?? '' };
+  const local = new Map((article.images ?? []).map((entry) => [entry.url, localHref(entry.localPath, viewerPath)]).filter(([, href]) => href));
+  let text = article.markdown ?? article.preview ?? '';
+  for (const [url, href] of local) text = text.split(`](${url})`).join(`](${href})`);
+  return { title: article.title, url: article.url, cover: local.get(article.cover) ?? article.cover, text };
+}
+
+/** A media file saved by media.js (path relative to data/), as a URL relative to the viewer file. */
+function localHref(relPath, viewerPath) {
+  if (!relPath || !existsSync(path.join(paths.dataDir, relPath))) return null;
+  return path.relative(path.dirname(viewerPath), path.join(paths.dataDir, relPath)).split(path.sep).map(encodeURIComponent).join('/');
 }
 
 function buildData(store, viewerPath) {
@@ -56,12 +78,7 @@ function buildData(store, viewerPath) {
     text: item.text ?? '',
     createdAt: item.createdAt ?? null,
     url: item.url ?? null,
-    media: (item.media ?? []).map((entry) => ({
-      type: entry.type,
-      url: entry.url,
-      preview: entry.preview ?? null,
-      alt: entry.alt ?? null,
-    })),
+    media: (item.media ?? []).map((entry) => mediaData(entry, viewerPath)),
     links: (item.links ?? []).map((link) => ({
       url: link.url,
       display: link.display ?? link.url,
@@ -71,8 +88,8 @@ function buildData(store, viewerPath) {
       preview: link.preview ?? null,
     })),
     quoted: item.quoted ? { username: item.quoted.author?.username ?? null, text: item.quoted.text ?? '' } : null,
-    article: articleData(item.article ?? item.quoted?.article),
-    ...conversationData(item.expanded?.conversation),
+    article: articleData(item.article ?? item.quoted?.article, viewerPath),
+    ...conversationData(item.expanded?.conversation, viewerPath),
     folderIds: item.folderIds ?? [],
     tags: item.tags ?? [],
   }));

@@ -123,6 +123,8 @@ node src/cli.js tag claude 1759123456789012345
 node src/cli.js links                    # fetch OG images for link cards
 node src/cli.js view
 node src/cli.js media 1759123456789012345 --download
+node src/cli.js media --backfill --dry-run   # local copies of all bookmark media: estimate first
+node src/cli.js media --backfill --max-video-mb 20
 node src/cli.js export --format markdown
 node src/cli.js safety
 ```
@@ -145,6 +147,24 @@ Every command accepts `--json`. Full reference: [docs/CLI.md](docs/CLI.md).
 - Every post has a local URL: `file:///.../data/view.html#post=<id>` opens the viewer scrolled to that post. The same URL is returned as `localUrl` by `list`, `search`, and `get`
 
 Regenerate after a sync or after changing folders and tags. The viewer is read-only and makes no requests of its own beyond image CDNs; link previews are fetched once by `links` and stored in the cache.
+
+## Local media
+
+Bookmark media is saved next to the cache in `data/media/<post id>/`, so agents and the viewer read files instead of X's CDN:
+
+| Field on `items[id].media[]` | File (relative to `data/`) |
+| --- | --- |
+| `localPath` | `media/<id>/00.jpg` photo at original size, or `00.mp4` for a GIF or the highest-bitrate video |
+| `localPreview` | `media/<id>/00-preview.jpg`, the video or GIF poster |
+| `localFrames` | `media/<id>/frames/00-1.jpg` to `00-4.jpg`, stills at 10/35/60/85% of a video (needs ffmpeg on `PATH`; skipped with a note otherwise) |
+| `localError` | Last failure (`http-404: ...`, `timeout: ...`); retried on the next run |
+
+The same fields go on the quoted post's media (files named `<quoted id>-00.jpg`), on `article.images` (cover and inline images, `a-00.jpg`), and on the media of the parents, the author's thread and the author's replies that `expand` stored (`<post id>-00.jpg`). Other people's replies are skipped.
+
+- `sync` saves media for the posts it adds, and `expand` for the posts it fetches. Videos over 100 MB keep their preview and frames only; frames are cut from the remote file by seeking, so the full video is never fetched.
+- `media --backfill` covers the existing cache, newest first: 3 downloads at a time, a shared pause on `429`/`503` that honours `Retry-After`, files written as `.part` then renamed, entries already on disk skipped. `--id POST` limits it to one post.
+- `--dry-run` prints the item count, the estimated size (from X's bitrate and duration), free space, and a table of totals per video cap. A run refuses to start when the estimate passes 4 GB or would leave less than 1 GB free; pick a cap with `--max-video-mb N`.
+- The viewer uses the local file when it exists and falls back to the URL.
 
 ## Threads, replies, and articles
 
