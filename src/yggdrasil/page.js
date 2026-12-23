@@ -63,7 +63,7 @@ const view = { w: 1, h: 1, scale: 1, fit: 1, narrow: false };
 const cam = { x: 0, y: 0, z: 1, tx: 0, ty: 0, tz: 1 };
 const state = {
   mode: 'tree', realm: -1, also: -1, person: -1, page: 0, query: '', matches: null,
-  hover: -1, attention: -1, grown: N, growTo: N, scroll: 0, scrollTo: 0, thin: 0, woodInk: 1, lens: 0, close: false, sprout: 1, laid: 0,
+  hover: -1, attention: -1, left: -1, grown: N, growTo: N, scroll: 0, scrollTo: 0, thin: 0, woodInk: 1, lens: 0, close: false, sprout: 1, laid: 0,
 };
 /* The tree gains size as it gains people: a sapling at the first follow, full height at the last. Z is world units to pixels right now. */
 let Z = 1;
@@ -168,6 +168,7 @@ function crumbs() {
 function go(next, { silent = false } = {}) {
   finishOpening();
   const was = state.mode;
+  state.left = was === 'person' && next.mode === 'person' && next.person !== state.person ? state.person : -1;
   Object.assign(state, { also: -1, page: 0 }, next);
   if (state.mode === 'tree') {
     state.realm = -1;
@@ -436,7 +437,7 @@ function layPerson() {
   state.flight = 0;
   const rows = [];
   ringOf(shown, cx, cy, big).forEach(({ tie, x: px, y: py, r: own }, n) => {
-    slots.set(tie.other, { x: px, y: py, r: own, orbit: hash(tie.other, 7) * 6.28, after: 0.2 + n * 0.024 });
+    slots.set(tie.other, { x: px, y: py, r: own, orbit: hash(tie.other, 7) * 6.28, after: tie.other === state.left ? 0 : 0.2 + n * 0.024 });
     satellites.push(tie.other);
     rows.push({ a: me, b: tie.other, wood: null, key: neckKey(me, tie.other), strength: tie.strength, follows: findTie(me, tie.other) });
   });
@@ -813,7 +814,7 @@ function aim() {
         const wet = state.mode === 'bucket' && state.hover < 0 && !calm && aloft < state.flight && inkTo[i] > 0.5;
         inkWant = focus || state.mode === 'person' || wet ? 1 : 0;
         if (state.mode === 'bucket' && state.attention >= 0) {
-          const near = i === state.attention || threads.some((t) => t.to === i);
+          const near = i === state.attention || threads.some((t) => t.to === i && !t.dry);
           inkWant = i === state.attention || threads.some((t) => t.done && !t.dry && t.to === i) ? 1 : 0;
           if (!near) veilWant = 0.4;
         }
@@ -871,7 +872,9 @@ function move(dt) {
   const aloft = state.mode === 'bucket' && state.flight ? clamp((clock - state.laid) / (state.flight + 0.3), 0, 1) : 1;
   const catching = 0.26 + 0.74 * aloft * aloft;
   for (let i = 0; i <= N; i += 1) {
-    const k = (i === pointer.pulling ? 420 : 135 * stiff[i] * busy * catching) * still;
+    // whoever the last page was about gives way slowly, and is seen shrinking into a bud of the next one
+    const yielding = i === state.left && clock - state.laid < 1.2 ? 0.36 : 1;
+    const k = (i === pointer.pulling ? 420 : 135 * stiff[i] * busy * catching * yielding) * still;
     const c = 2 * Math.sqrt(k) * (calm ? 1 : i === pointer.pulling ? 0.8 : 0.74);
     vx[i] += ((tx[i] - x[i]) * k - vx[i] * c) * dt;
     vy[i] += ((ty[i] - y[i]) * k - vy[i] * c) * dt;
@@ -901,7 +904,7 @@ function shareRims(list) {
     const angle = Math.atan2(neck.by - neck.ay, neck.bx - neck.ax);
     for (const [i, turn, R, end] of [[neck.a, angle, neck.ar, 0], [neck.b, angle + Math.PI, neck.br, 1]]) {
       if (!rims.has(i)) rims.set(i, []);
-      rims.get(i).push({ neck, end, R, turn: ((turn % TURN) + TURN) % TURN, half: 0, k: Math.min(neck.fillet, R * 0.55), gap: neck.gap });
+      rims.get(i).push({ neck, end, R, turn: ((turn % TURN) + TURN) % TURN, half: 0, k: Math.min(neck.fillet, R * 0.55, Math.max(0.5, neck.gap) * 0.7 + 1), gap: neck.gap });
     }
   }
   for (const rim of rims.values()) rim.sort((p, q) => p.turn - q.turn);
@@ -917,7 +920,8 @@ function shareRims(list) {
       const half = between(one, next);
       if (half > 1.4) return;
       const sin = Math.sin(half);
-      const stand = Math.max(...[one, next].map((s) => (s.half + s.k) / sin - s.k));
+      // the lower of the two, so both curves can reach it
+      const stand = Math.min(...[one, next].map((s) => (s.half + s.k) / sin - s.k));
       const most = one.R + clamp(Math.min(one.gap, next.gap) * 0.5, 0, 16);
       const out = clamp(stand, one.R, most);
       one.neck.ends[one.end][0] = [out, half]; // on the side where the angle grows
@@ -1070,6 +1074,10 @@ function routeTies(a, wanted) {
   const blocks = []; // a face, and the name under it, as two circles and a bar
   for (const i of slots.keys()) {
     if (i === a || ty[i] < top - 80 || ty[i] > view.h + 120) continue;
+    if (threads.some((thread) => thread.to === i && !thread.dry)) { // ink on ink would read as one more tie, so it stays clear of the whole body
+      blocks.push({ i, x: tx[i], y: ty[i], r: tr[i] + 12 });
+      continue;
+    }
     blocks.push({ i, x: tx[i], y: ty[i] - tr[i] * 0.16, r: tr[i] * 0.6 + 7 });
     const wide = ((labels.get(i)?.w ?? tr[i]) / 2) - 6;
     for (const side of [-1, 0, 1]) blocks.push({ i, x: tx[i] + side * wide, y: ty[i] + tr[i] * 0.58, r: twoLines.has(i) ? 26 : 18 });
@@ -1108,11 +1116,9 @@ function routeTies(a, wanted) {
   const start = line(ty[a]) * cols + col(tx[a]);
   far[start] = 0;
   push(start, 0);
-  const left = new Set(wanted.map((thread) => line(ty[thread.to]) * cols + col(tx[thread.to])));
-  while (heap.length && left.size) {
+  while (heap.length) {
     const [d, at] = pop();
     if (d > far[at]) continue;
-    left.delete(at);
     const m = at % cols;
     const n = (at - m) / cols;
     for (let v = -1; v <= 1; v += 1) {
@@ -1126,8 +1132,20 @@ function routeTies(a, wanted) {
   }
   for (const thread of wanted) {
     const b = thread.to;
+    // whoever it goes to is no obstacle to it, so it comes in from the free cell around them that is nearest by the way it came
     const steps = [];
-    for (let at = line(ty[b]) * cols + col(tx[b]); at >= 0; at = back[at]) steps.unshift([(at % cols) * STEP, Math.floor(at / cols) * STEP + top]);
+    const rim = tr[b] + 12;
+    let gate = line(ty[b]) * cols + col(tx[b]);
+    let least = far[gate];
+    for (let n = line(ty[b] - rim - STEP * 2); n <= line(ty[b] + rim + STEP * 2); n += 1) {
+      for (let m = col(tx[b] - rim - STEP * 2); m <= col(tx[b] + rim + STEP * 2); m += 1) {
+        const at = n * cols + m;
+        const total = far[at] + Math.hypot(m * STEP - tx[b], n * STEP + top - ty[b]) / STEP;
+        if (cost[at] === 1 && total < least) { least = total; gate = at; }
+      }
+    }
+    if (gate !== line(ty[b]) * cols + col(tx[b])) steps.push([tx[b], ty[b]]);
+    for (let at = gate; at >= 0; at = back[at]) steps.unshift([(at % cols) * STEP, Math.floor(at / cols) * STEP + top]);
     if (steps.length < 2) steps.unshift([tx[a], ty[a]]);
     steps[0] = [tx[a], ty[a]];
     steps[steps.length - 1] = [tx[b], ty[b]];
@@ -1178,7 +1196,7 @@ function drawThread(a, thread, reach, thick, length) {
     let wide = 0;
     for (const end of [a, b]) {
       const near = Math.hypot(px - x[end], py - y[end]) - r[end];
-      const slim = state.mode === 'tree' ? thick * (0.5 + 1.5 * Math.exp(-Math.max(near, 0) / 42)) : thick * (0.7 + 1.5 * Math.exp(-Math.max(near, 0) / 54));
+      const slim = state.mode === 'tree' ? thick * (0.5 + 1.5 * Math.exp(-Math.max(near, 0) / 42)) : thick * (0.62 + 1.9 * Math.exp(-Math.max(near, 0) / 70));
       const fillet = Math.min(r[end] * 0.5, (state.mode === 'tree' ? 5 : 16) + thick * 3);
       wide = Math.max(wide, near < fillet ? Math.min(Math.hypot(fillet - near, slim + fillet) - fillet, r[end] * 0.6) : slim);
     }
