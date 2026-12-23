@@ -135,6 +135,32 @@ const CELL = 2.5;
 const MELT = 4.8;
 const FAR = 34;
 
+/** Fills the narrow slits that wood encloses completely: they read as specks, not as air between two boughs. */
+const SLIT = 190; // cells
+function fillSlits(field, width, height) {
+  const seen = new Uint8Array(field.length);
+  for (let start = 0; start < field.length; start += 1) {
+    if (seen[start] || field[start] <= 0) continue;
+    const hole = [start];
+    seen[start] = 1;
+    for (let n = 0; n < hole.length; n += 1) {
+      const at = hole[n];
+      const i = at % width;
+      for (const next of [i ? at - 1 : -1, i < width - 1 ? at + 1 : -1, at - width, at + width]) {
+        if (next < 0 || next >= field.length || seen[next] || field[next] <= 0) continue;
+        seen[next] = 1;
+        hole.push(next);
+      }
+    }
+    if (hole.length < SLIT && Math.max(...hole.map((at) => field[at])) < 6) {
+      for (const at of hole) {
+        field[at] = -2;
+        for (const next of [at - 1, at + 1, at - width, at + width]) if (field[next] <= 0) field[next] = Math.min(field[next], -1.4); // its rim too, or it shows as dots
+      }
+    }
+  }
+}
+
 /** Bakes the strands into a small distance field: red is distance, green is age. */
 export function bakeWood(strands, shape = WIDE) {
   const [left, low, right, high] = shape.box;
@@ -181,13 +207,17 @@ export function bakeWood(strands, shape = WIDE) {
       if (when[at] < ages[at]) ages[at] = when[at]; // the first strand to reach a spot fills it, so no strand cuts another one open
     }
   }
-  const bytes = Buffer.alloc(width * height * 2);
+  const field = new Float32Array(width * height);
   for (let at = 0; at < sums.length; at += 1) {
     const d = sums[at] > 0 ? -MELT * Math.log(sums[at]) : 40;
     // where two strands run side by side the slit between them closes, eased in so an open edge keeps its place
     const other = sums[at] - Math.exp(-nearest[at] / MELT);
-    const close = 2.6 * Math.max(0, Math.min(1, (other - 0.34) / 0.3));
-    bytes[at * 2] = Math.max(0, Math.min(255, Math.round((d - close) * 4 + 128)));
+    field[at] = d - 2.6 * Math.max(0, Math.min(1, (other - 0.34) / 0.3));
+  }
+  fillSlits(field, width, height);
+  const bytes = Buffer.alloc(width * height * 2);
+  for (let at = 0; at < sums.length; at += 1) {
+    bytes[at * 2] = Math.max(0, Math.min(255, Math.round(field[at] * 4 + 128)));
     bytes[at * 2 + 1] = Math.round(ages[at] * 255);
   }
   return { width, height, box: shape.box, data: bytes.toString('base64') };

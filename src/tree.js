@@ -192,6 +192,35 @@ function prune(strands, grid, stems) {
   }
 }
 
+/** Bends the end of every branch into the nearest person ahead of it, so it stops in somebody instead of in the air. */
+function reachPeople(strands, grid) {
+  for (const { points, root } of strands) {
+    if (root || points.length < 6) continue;
+    for (let cut = 0; cut < 7 && points.length - cut > 5; cut += 1) {
+      const tip = points[points.length - 1 - cut];
+      const before = points[points.length - 4 - cut];
+      const long = Math.hypot(tip.x - before.x, tip.y - before.y) || 1;
+      const ahead = { x: (tip.x - before.x) / long, y: (tip.y - before.y) / long };
+      const cost = (node) => {
+        const away = Math.hypot(node.x - tip.x, node.y - tip.y) || 1;
+        const facing = ((node.x - tip.x) * ahead.x + (node.y - tip.y) * ahead.y) / away;
+        return facing < 0.35 && away > node.r + 3 ? 1e9 : away * (1.7 - facing);
+      };
+      const goal = grid.near(tip.x, tip.y, 60).filter((node) => !node.wood).reduce((best, node) => (!best || cost(node) < cost(best) ? node : best), null);
+      if (!goal || cost(goal) > 70) continue;
+      points.length -= cut;
+      const away = Math.hypot(goal.x - tip.x, goal.y - tip.y);
+      const bend = { x: tip.x + ahead.x * away * 0.45, y: tip.y + ahead.y * away * 0.45 };
+      for (let n = 1; n <= 5; n += 1) {
+        const t = n / 5;
+        const u = 1 - t;
+        points.push({ ...tip, x: u * u * tip.x + 2 * u * t * bend.x + t * t * goal.x, y: u * u * tip.y + 2 * u * t * bend.y + t * t * goal.y, r: Math.max(TWIG, tip.r * (1 - 0.3 * t)), born: n === 5 ? Math.min(goal.at ?? 1, tip.born ?? 1) : undefined });
+      }
+      break;
+    }
+  }
+}
+
 /** Dates the wood: each stretch of a bough grows just before the first person who hangs on it or beyond it. */
 function ripen(strands) {
   const backwards = (points) => {
@@ -350,6 +379,9 @@ export function growTree(store, realmOf, ties, shape = WIDE) {
   });
 
   prune(strands, grid, stems);
+  for (const node of Object.values(nodes)) node.at = node.born / store.order.length;
+  reachPeople(strands, grid);
+  for (const node of Object.values(nodes)) delete node.at;
   ripen(strands);
 
   // people who follow back hang from the roots, spread over the root tips

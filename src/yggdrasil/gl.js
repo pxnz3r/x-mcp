@@ -78,6 +78,11 @@ void main() {
   vec2 u = ab / len;
   bool strand = a.w < 0.0;
   float tall = strand ? max(a.z, b.z) + 1.5 : c.x * 2.2 + c.y + abs(b.w) + 3.0;
+  if (!strand) { // where the liquid stands out from a rim, the quad has to reach the next neck
+    vec4 rims = vec4(a.z, a.z, b.z, b.z);
+    vec4 up = e * sin(min(h * 1.12, 1.57)) * step(rims + 0.01, e);
+    tall = max(tall, max(max(up.x, up.y), max(up.z, up.w)) + 2.0);
+  }
   float over = strand ? tall : 0.0;
   vec2 local = vec2(mix(-over, len + over, corner.x * 0.5 + 0.5), corner.y * tall);
   q = local; vA = a; vB = b; vC = c;
@@ -106,7 +111,9 @@ void main() {
   }
   float open = max(len - ra - rb, 0.5);
   float s = clamp((x - ra) / open, 0.0, 1.0);
-  float off = abs(q.y - vB.w * 4.0 * s * (1.0 - s)); // the neck bows to one side between the two rims
+  float lean = q.y - vB.w * 4.0 * s * (1.0 - s); // the neck bows to one side between the two rims
+  float off = abs(lean);
+  float up = lean > 0.0 ? q.y : -q.y;
   float code = vC.w;
   float beads = floor(code / 2.0);
   float front = code - beads * 2.0;
@@ -126,10 +133,10 @@ void main() {
   float kA = mix(k, min(k, ra * 0.55), uRound);
   float kB = mix(k, min(k, rb * 0.55), uRound);
   // two necks side by side share the space between them: each curve lands on the rim exactly halfway, so they meet without a corner
-  vec2 shareA = q.y > 0.0 ? vec2(vE.x, vH.x) : vec2(vE.y, vH.y);
-  vec2 shareB = q.y > 0.0 ? vec2(vE.z, vH.z) : vec2(vE.w, vH.w);
-  float outA = atan(y, x) < shareA.y * 1.12 ? shareA.x : ra;
-  float outB = atan(y, len - x) < shareB.y * 1.12 ? shareB.x : rb;
+  vec2 shareA = lean > 0.0 ? vec2(vE.x, vH.x) : vec2(vE.y, vH.y);
+  vec2 shareB = lean > 0.0 ? vec2(vE.z, vH.z) : vec2(vE.w, vH.w);
+  float outA = atan(up, x) < shareA.y * 1.12 ? shareA.x : ra;
+  float outB = atan(up, len - x) < shareB.y * 1.12 ? shareB.x : rb;
   if (shareA.y < 1.4) kA = clamp((shareA.x * sin(shareA.y) - t) / (1.0 - sin(shareA.y)), 0.01, kA);
   if (shareB.y < 1.4) kB = clamp((shareB.x * sin(shareB.y) - t) / (1.0 - sin(shareB.y)), 0.01, kB);
   float dA = length(q) - outA;

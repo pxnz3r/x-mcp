@@ -331,7 +331,7 @@ function layBucket() {
   }
   box.append(words, ul);
   if (fromTree && !calm) { // the heading waits until everybody has flown past it
-    for (const [el, after] of [[h1, 340], [p, 420], [ul, 480]]) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: after, easing: 'ease-out', fill: 'backwards' });
+    for (const [el, after] of [[h1, 340], [p, 420], [ul, 480]]) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: after + (view.narrow ? 260 : 0), easing: 'ease-out', fill: 'backwards' });
   }
 }
 
@@ -628,7 +628,7 @@ function setQuery(text, fromLink = false) {
   state.matches = new Set(list);
   state.best = list[0] ?? -1;
   spreadOut(list);
-  $('found').textContent = !list.length ? 'Nobody you follow matches that' : list.length === 1 ? 'One person. Enter opens them' : `${list.length} people. Enter opens ${people[list[0]].name}`;
+  $('found').textContent = state.found = !list.length ? 'Nobody you follow matches that' : list.length === 1 ? 'One person. Enter opens them' : `${list.length} people. Enter opens ${people[list[0]].name}`;
 }
 
 /* ---------- attention: ink runs from one person into everyone they are tied to ---------- */
@@ -643,9 +643,20 @@ function attend(i) {
   threads = near.map((tie, n) => ({ to: tie.other, at: clock + 0.05 + n * 0.012, strength: tie.strength }));
   for (const thread of threads) inkFrom[thread.to] = 9;
   // in a bucket everybody tied fills with ink, and the closest few get a thread, unless a neck already joins them
-  const close = (j) => ty[j] > 60 && ty[j] < view.h - 30 && Math.hypot(tx[j] - tx[i], ty[j] - ty[i]) < Math.min(560, view.w * 0.45) && !necks.has(neckKey(i, j));
+  const close = (j) => ty[j] > 60 && ty[j] < view.h - 30 && Math.hypot(tx[j] - tx[i], ty[j] - ty[i]) < Math.min(900, view.w * 0.62) && !necks.has(neckKey(i, j));
   if (!tree) {
-    for (const thread of threads.filter((row) => close(row.to)).slice(0, 5)) thread.line = true;
+    for (const thread of threads.filter((row) => close(row.to)).slice(0, view.narrow ? 4 : 6)) thread.line = true;
+    // ink only gets where liquid runs: along those ties, and on through the necks between people who are tied too
+    const rest = new Set(threads.filter((thread) => !thread.line));
+    const reached = [i, ...threads.filter((thread) => thread.line).map((thread) => thread.to)];
+    for (let n = 0; n < reached.length; n += 1) {
+      for (const thread of rest) {
+        if (!necks.has(neckKey(reached[n], thread.to))) continue;
+        rest.delete(thread);
+        reached.push(thread.to);
+      }
+    }
+    for (const thread of rest) thread.dry = true;
     return;
   }
   // threads leave spread around the body, so close ones don't run together into a rope
@@ -803,7 +814,7 @@ function aim() {
         inkWant = focus || state.mode === 'person' || wet ? 1 : 0;
         if (state.mode === 'bucket' && state.attention >= 0) {
           const near = i === state.attention || threads.some((t) => t.to === i);
-          inkWant = i === state.attention || threads.some((t) => t.done && t.to === i) ? 1 : 0;
+          inkWant = i === state.attention || threads.some((t) => t.done && !t.dry && t.to === i) ? 1 : 0;
           if (!near) veilWant = 0.4;
         }
         colourWant = focus || i === state.hover ? 1 : 0;
@@ -818,7 +829,9 @@ function aim() {
             const pulled = state.hover === pointer.pulling;
             const most = pulled ? other.r * 0.5 : other.r * (OPEN - 1) + Math.hypot(from.x - other.x, from.y - other.y);
             const near = (pulled ? other.r : other.r * OPEN - most) + slot.r + 6;
-            const push = Math.max(pulled ? 0 : other.r * OPEN + slot.r + 5 - d, most * Math.exp(-Math.max(0, d - near) / (most * 7)));
+            // and it dies out toward the page edge, where the last one has nowhere to go
+            const edge = view.narrow ? 1 : clamp((dx > 0 ? view.w - 24 - slot.r - slot.x : slot.x - slot.r - 8) / Math.max(1, Math.abs(dx)) / 0.7, 0, 1);
+            const push = Math.max(pulled ? 0 : other.r * OPEN + slot.r + 5 - d, most * edge * Math.exp(-Math.max(0, d - near) / (most * 7)));
             tx[i] += (dx / d) * push;
             ty[i] += (dy / d) * push;
             tx[i] = clamp(tx[i], slot.r + 8, view.w - slot.r - (view.narrow ? 8 : 24));
@@ -888,15 +901,20 @@ function shareRims(list) {
     const angle = Math.atan2(neck.by - neck.ay, neck.bx - neck.ax);
     for (const [i, turn, R, end] of [[neck.a, angle, neck.ar, 0], [neck.b, angle + Math.PI, neck.br, 1]]) {
       if (!rims.has(i)) rims.set(i, []);
-      rims.get(i).push({ neck, end, R, turn: ((turn % TURN) + TURN) % TURN, half: Math.min(neck.thick, R * 0.48), k: Math.min(neck.fillet, R * 0.55), gap: neck.gap });
+      rims.get(i).push({ neck, end, R, turn: ((turn % TURN) + TURN) % TURN, half: 0, k: Math.min(neck.fillet, R * 0.55), gap: neck.gap });
     }
+  }
+  for (const rim of rims.values()) rim.sort((p, q) => p.turn - q.turn);
+  const between = (one, next) => (((next.turn - one.turn + TURN) % TURN) || TURN) / 2;
+  for (const rim of rims.values()) { // a neck is never so wide that no curve fits between it and the next
+    if (rim.length > 1) rim.forEach((one, n) => { one.neck.thick = Math.max(0.6, Math.min(one.neck.thick, one.R * Math.sin(Math.min(between(one, rim[(n + 1) % rim.length]), between(rim.at(n - 1), one), 1.57)) * 0.62)); });
   }
   for (const rim of rims.values()) {
     if (rim.length < 2) continue;
-    rim.sort((p, q) => p.turn - q.turn);
+    for (const one of rim) one.half = Math.min(one.neck.thick, one.R * 0.48);
     rim.forEach((one, n) => {
       const next = rim[(n + 1) % rim.length];
-      const half = (((next.turn - one.turn + TURN) % TURN) || TURN) / 2;
+      const half = between(one, next);
       if (half > 1.4) return;
       const sin = Math.sin(half);
       const stand = Math.max(...[one, next].map((s) => (s.half + s.k) / sin - s.k));
@@ -1021,8 +1039,10 @@ function threadPath(a, thread, xs = x, ys = y) {
     return (t) => {
       const at = clamp(t, 0, 1) * (way.length - 1);
       const n = Math.min(way.length - 2, Math.floor(at));
-      const [p, q] = [way[n], way[n + 1]];
-      return [mix(p[0], q[0], at - n) + mix(ax - from[0], bx - to[0], t), mix(p[1], q[1], at - n) + mix(ay - from[1], by - to[1], t)];
+      const u = at - n;
+      const [o, p, q, s] = [way[Math.max(0, n - 1)], way[n], way[n + 1], way[Math.min(way.length - 1, n + 2)]];
+      const on = (axis) => p[axis] + 0.5 * u * (q[axis] - o[axis] + u * (2 * o[axis] - 5 * p[axis] + 4 * q[axis] - s[axis] + u * (3 * (p[axis] - q[axis]) + s[axis] - o[axis])));
+      return [on(0) + mix(ax - from[0], bx - to[0], t), on(1) + mix(ay - from[1], by - to[1], t)];
     };
   }
   const length = Math.hypot(bx - ax, by - ay);
@@ -1052,7 +1072,7 @@ function routeTies(a, wanted) {
     if (i === a || ty[i] < top - 80 || ty[i] > view.h + 120) continue;
     blocks.push({ i, x: tx[i], y: ty[i] - tr[i] * 0.16, r: tr[i] * 0.6 + 7 });
     const wide = ((labels.get(i)?.w ?? tr[i]) / 2) - 6;
-    for (const side of [-1, 0, 1]) blocks.push({ i, x: tx[i] + side * wide, y: ty[i] + tr[i] * 0.58, r: 14 });
+    for (const side of [-1, 0, 1]) blocks.push({ i, x: tx[i] + side * wide, y: ty[i] + tr[i] * 0.58, r: twoLines.has(i) ? 26 : 18 });
   }
   for (const block of blocks) {
     for (let n = line(block.y - block.r); n <= line(block.y + block.r); n += 1) {
@@ -1117,15 +1137,20 @@ function routeTies(a, wanted) {
     for (let round = 0; round < 90; round += 1) {
       for (let n = 1; n < COUNT; n += 1) {
         const p = way[n];
-        for (const axis of [0, 1]) p[axis] += ((way[n - 1][axis] + way[n + 1][axis]) / 2 - p[axis]) * 0.7;
-        if (round > 80) continue; // and smooth at the end
+        for (const axis of [0, 1]) p[axis] += ((way[n - 1][axis] + way[n + 1][axis]) / 2 - p[axis]) * 0.45;
+        if (round > 86) continue; // and smooth at the end
         for (const block of blocks) {
           if (block.i === b) continue;
           const [dx, dy] = [p[0] - block.x, p[1] - block.y];
           const d = Math.hypot(dx, dy);
-          if (d < block.r && d > 0.01) { p[0] += (dx / d) * (block.r - d) * 0.6; p[1] += (dy / d) * (block.r - d) * 0.6; }
+          if (d < block.r && d > 0.01) { p[0] += (dx / d) * (block.r - d); p[1] += (dy / d) * (block.r - d); }
         }
       }
+    }
+    // rounded once more, whole: a strand of ink has no corners
+    for (let round = 0; round < 7; round += 1) {
+      const was = way.map((p) => [...p]);
+      for (let n = 1; n < COUNT; n += 1) for (const axis of [0, 1]) way[n][axis] = (was[n - 1][axis] + 2 * was[n][axis] + was[n + 1][axis]) / 4;
     }
     thread.way = way;
   }
@@ -1153,8 +1178,8 @@ function drawThread(a, thread, reach, thick, length) {
     let wide = 0;
     for (const end of [a, b]) {
       const near = Math.hypot(px - x[end], py - y[end]) - r[end];
-      const slim = state.mode === 'tree' ? thick * (0.5 + 1.5 * Math.exp(-Math.max(near, 0) / 42)) : thick * (0.55 + 1.5 * Math.exp(-Math.max(near, 0) / 54));
-      const fillet = Math.min(r[end] * 0.5, 5 + thick * 3);
+      const slim = state.mode === 'tree' ? thick * (0.5 + 1.5 * Math.exp(-Math.max(near, 0) / 42)) : thick * (0.7 + 1.5 * Math.exp(-Math.max(near, 0) / 54));
+      const fillet = Math.min(r[end] * 0.5, (state.mode === 'tree' ? 5 : 16) + thick * 3);
       wide = Math.max(wide, near < fillet ? Math.min(Math.hypot(fillet - near, slim + fillet) - fillet, r[end] * 0.6) : slim);
     }
     return wide;
@@ -1280,7 +1305,8 @@ function wantLabels() {
       if (state.beats % 6 === 0 || !roomy) roomy = withRoom(seen);
       for (const i of roomy) if (seen(i, 0)) want.set(i, '');
     } else roomy = null;
-    if (state.hover >= 0) want.set(state.hover, 'plate');
+    // among search results there is no quiet place for a line of text: it goes under the field
+    if (state.hover >= 0) want.set(state.hover, state.matches && !view.narrow ? 'big' : 'plate');
   } else if (state.mode === 'bucket') {
     for (const i of slots.keys()) if (seen(i) && r[i] > 18) want.set(i, i === state.hover && i !== pointer.pulling ? 'in open' : 'in');
   } else if (state.hover >= 0 && state.hover !== state.person) want.set(state.hover, 'plate');
@@ -1305,6 +1331,8 @@ function seatBox({ ux, uy, out }, reach, w, h) {
   return [ux * (far + (uy ? 0 : 4) + w / 2) - w / 2, uy * (far + h / 2) - h / 2];
 }
 
+/** How far right a label may go: beside an open person the words start there. */
+const pageEnd = () => (state.mode === 'person' && !view.narrow ? $('person').offsetLeft - 16 : view.w - 6);
 function quietSide(i, w, h) {
   const px = tx[i];
   const py = ty[i];
@@ -1321,7 +1349,7 @@ function quietSide(i, w, h) {
     const bx = px + ox;
     const by = py + oy;
     let cost = seat.cost;
-    if (bx < 6 || bx + w > view.w - 6 || by < 60 || by + h > view.h - 6) cost += 50;
+    if (bx < 6 || bx + w > pageEnd() || by < 60 || by + h > view.h - 6) cost += 50;
     if (state.mode === 'person') {
       const core = slots.get(state.person);
       if (Math.hypot(clamp(core.x, bx, bx + w) - core.x, clamp(core.y, by, by + h) - core.y) < core.r) cost += 30;
@@ -1340,6 +1368,10 @@ function quietSide(i, w, h) {
 
 function nameThings() {
   const want = wantLabels();
+  if (state.matches && !view.narrow) {
+    const line = state.hover >= 0 && state.hover !== ME ? short(people[state.hover]) || people[state.hover].name : state.found;
+    if ($('found').textContent !== line) $('found').textContent = line;
+  }
   let plate = null;
   for (const [i, kind] of want) {
     let label = labels.get(i);
@@ -1395,7 +1427,7 @@ function nameThings() {
       const [ox, oy] = seatBox(label.side, off, label.w, label.h);
       [lx, ly] = [x[i] + ox, y[i] + oy];
     }
-    if (!inside) lx = clamp(lx, 6, view.w - label.w - 6);
+    if (!inside) lx = clamp(lx, 6, pageEnd() - label.w);
     label.el.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px)`;
     if (inside) {
       label.el.classList.toggle('dark', ink[i] > 0.6);
@@ -1849,7 +1881,8 @@ function step(dt) {
   if (pointer.pulling >= 0) state.hover = pointer.pulling;
   if (state.hover !== state.lastHover) { sinceHover = 0; state.lastHover = state.hover; }
   sinceHover += dt;
-  if (sinceHover > (state.hover >= 0 ? 0.11 : 0.2) && state.mode !== 'person') attend(state.matches ? -1 : state.hover === ME ? -1 : state.hover);
+  const landing = state.mode === 'bucket' && !calm && clock - state.laid < 0.34; // people are still taking their places, so nobody's ties are known yet
+  if (sinceHover > (state.hover >= 0 ? 0.11 : 0.2) && state.mode !== 'person' && !landing) attend(state.matches ? -1 : state.hover === ME ? -1 : state.hover);
   const wantLens = state.mode === 'tree' && pointer.inside && !pointer.panning && !opening.on && pointer.pulling < 0 && cam.z / view.fit < 2.4 ? 1 : 0;
   state.lens += (wantLens - state.lens) * (1 - Math.exp(-dt * 8));
   const gone = state.mode !== 'tree';
